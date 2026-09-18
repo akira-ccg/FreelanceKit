@@ -1,0 +1,22 @@
+# Окружение и кеш Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Локальные настройки
+.env
+.env.*
+!.env.example
+
+# Локальная база
+db.sqlite3
+db.sqlite3-*
+
+# Пользовательские файлы и собранная статика
+media/
+staticfiles/
+
+# Настройки редакторов
+.idea/
+.vscode/
