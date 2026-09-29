@@ -1,6 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from . import views
 
 @login_required
-def index(request):
-    return render(request, 'dashboard/index.html')
+def dashboard(request):
+    return render(request, 'dashboard/dashboard.html')
