@@ -1,17 +1,20 @@
 {% extends "base.html" %}
 
-{% block title %} Вход — FreelanceKit{% endblock %}
+{% block title %}Вход — FreelanceKit{% endblock %}
+{% block meta_description %}Вход в личный кабинет FreelanceKit.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 
 {% block content %}
+<section class="workspace">
     <h1>Вход в FreelanceKit</h1>
+    <p>Для участников тестирования сервиса учёта клиентов и счетов для фрилансеров.</p>
 
-    <form method="post" action="{% url 'accounts:login' %}">
-        {% csrf_token%}
-
+    <form method="post" action="{% url 'accounts:login' %}" class="login-form">
+        {% csrf_token %}
         {{ form.as_p }}
-
         <input type="hidden" name="next" value="{{ next }}">
-        <button type="submit">Войти</button>
+        <button type="submit" class="primary-button">Войти</button>
     </form>
-
+    <p><a href="{% url 'dashboard:landing' %}">Вернуться к описанию сервиса</a></p>
+</section>
 {% endblock %}
