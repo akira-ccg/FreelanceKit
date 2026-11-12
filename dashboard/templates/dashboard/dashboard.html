@@ -1,3 +1,14 @@
-<h1>Dashboard</h1>
+{% extends "base.html" %}
 
-<p>Пользователь: {{ request.user.username }}</p>
+{% block title %}Личный кабинет — FreelanceKit{% endblock %}
+{% block meta_description %}Личное рабочее пространство FreelanceKit.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block content %}
+<section class="workspace">
+    <p class="eyebrow">Личный кабинет</p>
+    <h1>Рабочее пространство</h1>
+    <p>Здравствуйте, {{ request.user.username }}.</p>
+    <p>FreelanceKit развивается: учёт клиентов, договоры, счета на оплату и рабочая статистика находятся в плане MVP.</p>
+</section>
+{% endblock %}
