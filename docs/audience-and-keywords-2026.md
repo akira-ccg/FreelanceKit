@@ -51,11 +51,4 @@ FreelanceKit — учебный Django-MVP для фрилансеров: баз
 ## Что измерено и что нет
 Реальные показатели Google Trends и точный рейтинг 15 запросов НЕ получены. Изменения проекта были подготовлены по релевантности запросов и анализу функций, а не по неподтверждённым цифрам. География и устройство описывают целевую гипотезу, не результаты собственной пользовательской аналитики.
 
-## Источники
-- Google Trends, методика: https://support.google.com/trends/answer/4359550?hl=ru
-- Google Trends, нормализация: https://newsinitiative.withgoogle.com/resources/trainings/google-trends/basics-of-google-trends/
-- Solar Staff, исследование 2025: https://companies.rbc.ru/news/3cCzC9DGLx/issledovanie-frilans-v-rossii-stanovitsya-massovyim-i-strukturnyim/
-- Российский рынок фриланса 2024: https://www.itrn.ru/news/detail.php?id=202798
-- Flowlu: https://www.flowlu.com/
-- Битрикс24: https://www.bitrix24.ru/
-- Контур.Эльба: https://e-kontur.ru/
+
