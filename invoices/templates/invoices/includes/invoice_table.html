@@ -1,0 +1,17 @@
+{% load workspace %}
+<div class="panel invoice-register">
+    {% if invoices %}
+    <table class="invoice-table">
+        <thead><tr><th scope="col">Счёт</th><th scope="col">Клиент</th><th scope="col">Статус</th><th scope="col">Срок оплаты</th><th scope="col" class="amount">Сумма</th></tr></thead>
+        <tbody>{% for invoice in invoices %}
+            <tr>
+                <td class="invoice-number"><a href="{% url 'invoices:detail' invoice.pk %}">№ {{ invoice.number }}</a></td>
+                <td class="invoice-client"><span class="client-avatar" aria-hidden="true">{{ invoice.client.name|initials }}</span>{{ invoice.client.name }}<small> · до {{ invoice.due_date|date:'d.m.Y' }}</small></td>
+                <td class="invoice-state">{% include 'invoices/includes/status.html' %}</td>
+                <td class="due"><time datetime="{{ invoice.due_date|date:'Y-m-d' }}">{{ invoice.due_date|date:'j E Y' }}</time></td>
+                <td class="amount">{{ invoice.total|floatformat:'-2g' }} {{ invoice.currency|currency_symbol }}</td>
+            </tr>
+        {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="empty">Счета не найдены.</p>{% endif %}
+</div>

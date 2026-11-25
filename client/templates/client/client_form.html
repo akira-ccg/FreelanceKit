@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{% if client %}Редактирование клиента{% else %}Новый клиент{% endif %} — FreelanceKit{% endblock %}
+{% block content %}
+<h1>{% if client %}Редактирование клиента{% else %}Новый клиент{% endif %}</h1>
+<p>Адрес и реквизиты для документов можно заполнить позже.</p>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Сохранить</button>
+</form>
+<p>{% if client %}<a href="{% url 'client:detail' client.pk %}">Отмена</a>{% else %}<a href="{% url 'client:list' %}">Отмена</a>{% endif %}</p>
+{% endblock %}

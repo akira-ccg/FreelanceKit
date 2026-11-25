@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Договор {{ d.number }}</title>
+<style>
+@page {
+    size: A4; margin: 20mm 20mm 20mm 25mm;
+    @bottom-center { content: "Версия {{ d.version_number }}  |  Страница " counter(page) " из " counter(pages); font: 9pt "Times New Roman", serif; color: #555; }
+}
+body { margin: 0; color: #000; font: 12pt/1.15 "Times New Roman", "DejaVu Serif", serif; }
+h1 { margin: 0 0 5pt; font-size: 14pt; font-weight: bold; text-align: center; }
+.subtitle { margin: 0 0 15pt; text-align: center; font-size: 12pt; }
+.period { margin: 0 0 13pt; text-align: left; font-size: 11pt; }
+h2 { margin: 12pt 0 6pt; font-size: 12pt; font-weight: bold; break-after: avoid; }
+p { margin: 0 0 6pt; text-align: justify; widows: 2; orphans: 2; }
+.clause { white-space: pre-wrap; overflow-wrap: anywhere; }
+.short-section { break-inside: avoid; }
+.intro { text-indent: 7.5mm; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 10pt; font-size: 11pt; }
+thead { display: table-header-group; }
+th { background: #f2f2f2; font-weight: bold; text-align: left; }
+th, td { border: 0.5pt solid #d9d9d9; padding: 7pt 9pt; vertical-align: top; overflow-wrap: anywhere; }
+.field-label { display: block; font-size: 9pt; line-height: 1.25; margin-bottom: 3pt; color: #555; }
+.field-value { white-space: pre-wrap; }
+.signatures { break-inside: avoid; }
+.signature-line { padding-top: 11pt; padding-bottom: 6pt; white-space: nowrap; }
+.signature-hint { font-size: 9pt; color: #555; }
+</style></head>
+<body>
+<h1>ДОГОВОР № {{ d.number }}</h1>
+<div class="subtitle">{{ d.title }}</div>
+<p class="period">Период исполнения: {{ d.period }}</p>
+<h2>Стороны договора</h2>
+<p class="intro"><strong>{{ d.performer.name }}</strong> (Исполнитель) и <strong>{{ d.client.company|default:d.client.name }}</strong> (Заказчик) определили условия сотрудничества, изложенные ниже.</p>
+{% for section in d.sections %}
+<section{% if section.keep_together %} class="short-section"{% endif %}>
+<h2>{{ section.heading }}</h2>
+{% for paragraph in section.paragraphs %}<p class="clause">{{ paragraph }}</p>{% endfor %}
+</section>
+{% endfor %}
+<h2>{{ d.requisites_heading }}</h2>
+<table>
+<thead><tr><th>ИСПОЛНИТЕЛЬ</th><th>ЗАКАЗЧИК</th></tr></thead>
+<tbody>
+{% for row in d.requisite_rows %}<tr{% if row.keep_together %} class="signatures"{% endif %}>
+<td><span class="field-label">{{ row.label }}</span><span class="field-value">{{ row.performer }}</span></td>
+<td><span class="field-label">{{ row.label }}</span><span class="field-value">{{ row.client }}</span></td>
+</tr>{% endfor %}
+<tr class="signatures">
+<td><div class="signature-line">____________ / __________________ /</div><div class="signature-hint">Подпись / расшифровка подписи</div></td>
+<td><div class="signature-line">____________ / __________________ /</div><div class="signature-hint">Подпись / расшифровка подписи</div></td>
+</tr>
+</tbody></table>
+</body></html>

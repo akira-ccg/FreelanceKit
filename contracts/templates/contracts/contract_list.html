@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load workspace %}
+{% block layout %}directory-page{% endblock %}
+{% block title %}Договоры — FreelanceKit{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <h1>Договоры</h1>
+    <a class="button-link" href="{% url 'contracts:create' %}">Создать договор</a>
+</div>
+<form method="get" class="filters">
+    {{ form.as_p }}
+    <button type="submit">Найти</button>
+    <a href="{% url 'contracts:list' %}">Сбросить фильтры</a>
+</form>
+<p>Найдено: {{ page_obj.paginator.count }}</p>
+<div class="directory-grid">
+{% for contract in page_obj %}
+    <article class="panel directory-card">
+        <span class="client-avatar" aria-hidden="true">{{ contract.client.name|initials }}</span>
+        <h2><a href="{% url 'contracts:detail' contract.pk %}">{{ contract.title }}</a></h2>
+        <p>{{ contract.number }} · <a href="{% url 'client:detail' contract.client_id %}">{{ contract.client.name }}</a>{% if contract.client.is_archived %} (в архиве){% endif %}</p>
+        <p>{{ contract.get_status_display }} · с {{ contract.start_date|date:"d.m.Y" }}</p>
+        <a class="text-link" href="{% url 'invoices:list' %}?contract={{ contract.pk }}">Счета по договору {% include 'includes/icon.html' with name='arrow' %}</a>
+    </article>
+{% empty %}<p class="panel empty">Договоры не найдены.</p>{% endfor %}
+</div>
+{% if page_obj.has_other_pages %}
+<nav aria-label="Страницы договоров">
+    {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">Назад</a>{% endif %}
+    <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

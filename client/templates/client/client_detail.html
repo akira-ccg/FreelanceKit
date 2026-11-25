@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ client.name }} — FreelanceKit{% endblock %}
+{% block content %}
+<h1>{{ client.name }}</h1>
+<p>Статус: {% if client.is_archived %}в архиве{% else %}активный{% endif %}</p>
+<dl>
+    <dt>Компания</dt><dd>{{ client.company|default:"Не указана" }}</dd>
+    <dt>Email</dt><dd>{{ client.email }}</dd>
+    <dt>Телефон</dt><dd>{{ client.phone|default:"Не указан" }}</dd>
+    <dt>Адрес</dt><dd>{{ client.address|default:"Не указан"|linebreaksbr }}</dd>
+    <dt>Реквизиты для документов</dt><dd>{{ client.document_details|default:"Не указаны"|linebreaksbr }}</dd>
+    <dt>Заметки</dt><dd>{{ client.notes|default:"Нет заметок"|linebreaksbr }}</dd>
+</dl>
+<p><a href="{% url 'client:edit' client.pk %}">Редактировать</a></p>
+{% if client.is_archived %}
+<form method="post" action="{% url 'client:restore' client.pk %}">
+    {% csrf_token %}<button type="submit">Восстановить из архива</button>
+</form>
+{% else %}
+<form method="post" action="{% url 'client:archive' client.pk %}">
+    {% csrf_token %}<button type="submit">Архивировать</button>
+</form>
+{% endif %}
+<p><a href="{% url 'client:delete' client.pk %}">Удалить</a></p>
+<h2>Договоры клиента</h2>
+<div class="table-scroll">
+<table>
+    <thead><tr><th>Номер</th><th>Название</th><th>Статус</th></tr></thead>
+    <tbody>
+    {% for contract in contracts_page %}
+        <tr>
+            <td><a href="{% url 'contracts:detail' contract.pk %}">{{ contract.number }}</a></td>
+            <td>{{ contract.title }}</td><td>{{ contract.get_status_display }}</td>
+        </tr>
+    {% empty %}<tr><td colspan="3">Договоров пока нет.</td></tr>{% endfor %}
+    </tbody>
+</table>
+</div>
+{% if contracts_page.has_other_pages %}
+<nav aria-label="Страницы договоров клиента">
+    {% if contracts_page.has_previous %}<a href="?contracts_page={{ contracts_page.previous_page_number }}&amp;invoices_page={{ invoices_page.number }}">Назад</a>{% endif %}
+    <span>Страница {{ contracts_page.number }} из {{ contracts_page.paginator.num_pages }}</span>
+    {% if contracts_page.has_next %}<a href="?contracts_page={{ contracts_page.next_page_number }}&amp;invoices_page={{ invoices_page.number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+<h2>Счета клиента</h2>
+{% include "invoices/includes/invoice_table.html" with invoices=invoices_page %}
+{% if invoices_page.has_other_pages %}
+<nav aria-label="Страницы счетов клиента">
+    {% if invoices_page.has_previous %}<a href="?contracts_page={{ contracts_page.number }}&amp;invoices_page={{ invoices_page.previous_page_number }}">Назад</a>{% endif %}
+    <span>Страница {{ invoices_page.number }} из {{ invoices_page.paginator.num_pages }}</span>
+    {% if invoices_page.has_next %}<a href="?contracts_page={{ contracts_page.number }}&amp;invoices_page={{ invoices_page.next_page_number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+<p><a href="{% url 'client:list' %}?status={% if client.is_archived %}archived{% else %}active{% endif %}">К списку клиентов</a></p>
+{% endblock %}

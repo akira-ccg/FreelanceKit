@@ -1,3 +1,35 @@
-<h1>Dashboard</h1>
-
-<p>Пользователь: {{ request.user.username }}</p>
+{% extends 'base.html' %}
+{% load workspace %}
+{% block title %}Обзор — FreelanceKit{% endblock %}
+{% block layout %}overview-page{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Обзор</h1>{% include 'invoices/includes/new_link.html' %}</div>
+<div class="summary">
+    <section class="receivables">
+        <div class="hero-body">
+            <h2>{% include 'includes/icon.html' with name='wallet' %}К получению</h2>
+            <div class="balances{% if receivables|length > 1 %} multiple{% endif %}">
+                {% for currency, amount in receivables %}
+                    <div>{{ amount|floatformat:'-2g' }} <small>{{ currency|currency_symbol }}</small></div>
+                {% empty %}<div>0 <small>₽</small></div>{% endfor %}
+            </div>
+            <p>Счетов к оплате: {{ outstanding_count }} · Просрочено: {{ overdue_count }}</p>
+        </div>
+        <a class="hero-link" href="{% url 'invoices:list' %}?status=issued">Ожидают оплаты {% include 'includes/icon.html' with name='arrow' %}</a>
+    </section>
+    <div class="stats">
+        <a class="stat panel" href="{% url 'client:list' %}?status=active">
+            <span class="stat-icon">{% include 'includes/icon.html' with name='clients' %}</span>
+            <span><b>{{ active_clients }}</b><small>Активные клиенты</small></span>{% include 'includes/icon.html' with name='diagonal' %}
+        </a>
+        <a class="stat panel" href="{% url 'contracts:list' %}?status=active">
+            <span class="stat-icon">{% include 'includes/icon.html' with name='contract' %}</span>
+            <span><b>{{ active_contracts }}</b><small>Действующие договоры</small></span>{% include 'includes/icon.html' with name='diagonal' %}
+        </a>
+    </div>
+</div>
+<section class="recent">
+    <div class="section-heading"><h2>Последние счета</h2><a class="text-link" href="{% url 'invoices:list' %}">Все счета {% include 'includes/icon.html' with name='arrow' %}</a></div>
+    {% include 'invoices/includes/invoice_table.html' with invoices=recent_invoices %}
+</section>
+{% endblock %}

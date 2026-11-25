@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Мой профиль — FreelanceKit{% endblock %}
+{% block layout %}profile-page{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Мой профиль</h1><a class="button-link" href="{% url 'accounts:profile_edit' %}">Редактировать профиль</a></div>
+<section class="panel profile-card">
+    <h2>{{ profile.name|default:user.username }}</h2>
+    <dl>
+        <dt>Имя или наименование</dt><dd>{{ profile.name|default:"Не указано" }}</dd>
+        <dt>Email</dt><dd>{{ profile.email|default:"Не указан" }}</dd>
+        <dt>Телефон</dt><dd>{{ profile.phone|default:"Не указан" }}</dd>
+        <dt>Адрес</dt><dd>{{ profile.address|default:"Не указан"|linebreaksbr }}</dd>
+        <dt>Реквизиты для документов</dt><dd>{{ profile.document_details|default:"Не указаны"|linebreaksbr }}</dd>
+    </dl>
+    <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="secondary" type="submit">{% include 'includes/icon.html' with name='exit' %}Выйти</button></form>
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Договор {{ contract.number }} — FreelanceKit{% endblock %}
+{% block content %}
+<h1>Договор {{ contract.number }} — {{ contract.title }}</h1>
+<p>Смена статуса в приложении не означает юридическое подписание договора.</p>
+<dl>
+    <dt>Клиент</dt><dd><a href="{% url 'client:detail' contract.client_id %}">{{ contract.client.name }}</a>{% if contract.client.is_archived %} (в архиве){% endif %}</dd>
+    <dt>Статус</dt><dd>{{ contract.get_status_display }}</dd>
+    <dt>Дата начала</dt><dd>{{ contract.start_date|date:"d.m.Y" }}</dd>
+    <dt>Дата окончания</dt><dd>{{ contract.end_date|date:"d.m.Y"|default:"Не указана" }}</dd>
+    <dt>Условия</dt><dd>{{ contract.terms|linebreaksbr }}</dd>
+    <dt>Создан</dt><dd>{{ contract.created_at|date:"d.m.Y H:i" }}</dd>
+    <dt>Изменён</dt><dd>{{ contract.updated_at|date:"d.m.Y H:i" }}</dd>
+</dl>
+{% if contract.status == "draft" %}
+<p><a href="{% url 'contracts:edit' contract.pk %}">Редактировать черновик</a></p>
+<p><a href="{% url 'contracts:delete' contract.pk %}">Удалить черновик</a></p>
+{% endif %}
+{% if "active" in transitions %}
+<form method="post" action="{% url 'contracts:activate' contract.pk %}">
+    {% csrf_token %}<button type="submit">Активировать</button>
+</form>
+{% endif %}
+{% if "completed" in transitions %}
+<form method="post" action="{% url 'contracts:complete' contract.pk %}">
+    {% csrf_token %}<button type="submit">Завершить</button>
+</form>
+{% endif %}
+{% if "cancelled" in transitions %}
+<form method="post" action="{% url 'contracts:cancel' contract.pk %}">
+    {% csrf_token %}<button type="submit">Отменить договор</button>
+</form>
+{% endif %}
+<p><a href="{% url 'contracts:list' %}">К списку договоров</a></p>
+{% url 'documents:contract_release' contract.pk as release_url %}
+{% include "documents/includes/versions.html" %}
+<h2>Счета по договору</h2>
+{% include "invoices/includes/invoice_table.html" with invoices=invoices_page %}
+{% if invoices_page.has_other_pages %}
+<nav aria-label="Страницы счетов договора">
+    {% if invoices_page.has_previous %}<a href="?invoices_page={{ invoices_page.previous_page_number }}">Назад</a>{% endif %}
+    <span>Страница {{ invoices_page.number }} из {{ invoices_page.paginator.num_pages }}</span>
+    {% if invoices_page.has_next %}<a href="?invoices_page={{ invoices_page.next_page_number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,5 @@
+{% if invoice.is_overdue %}
+    <span class="status late">{% include 'includes/icon.html' with name='alert' %}Просрочен</span>
+{% else %}
+    <span class="status {{ invoice.status }}">{% include 'includes/icon.html' with name=invoice.status %}{{ invoice.get_status_display }}</span>
+{% endif %}

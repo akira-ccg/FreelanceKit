@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Счета — FreelanceKit{% endblock %}
+{% block layout %}register-page{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Счета</h1>{% include 'invoices/includes/new_link.html' %}</div>
+<div class="register-panel panel">
+    <form method="get" class="ledger-filters">
+        {{ form.non_field_errors }}
+        <div class="filter-bar">
+            <div class="search-field">{% include 'includes/icon.html' with name='search' %}
+                <label class="sr-only" for="{{ form.q.id_for_label }}">{{ form.q.label }}</label>
+                <input type="search" id="{{ form.q.id_for_label }}" name="q" value="{{ form.q.value|default_if_none:'' }}" placeholder="Номер, клиент или услуга">
+            </div>
+            <label class="sr-only" for="{{ form.status.id_for_label }}">{{ form.status.label }}</label>
+            {{ form.status }}
+            <button type="submit">Найти</button>
+        </div>
+        {{ form.q.errors }}{{ form.status.errors }}
+        <details class="advanced"{% if form.client.value or form.contract.value or form.currency.value or form.overdue.value or form.errors %} open{% endif %}>
+            <summary>Дополнительные фильтры</summary>
+            <div class="extra-fields">
+                <div>{{ form.client.label_tag }}{{ form.client }}{{ form.client.errors }}</div>
+                <div>{{ form.contract.label_tag }}{{ form.contract }}{{ form.contract.errors }}</div>
+                <div>{{ form.currency.label_tag }}{{ form.currency }}{{ form.currency.errors }}</div>
+                <label class="check-field">{{ form.overdue }} {{ form.overdue.label }}</label>
+                <a href="{% url 'invoices:list' %}">Сбросить фильтры</a>
+            </div>
+        </details>
+    </form>
+    {% include 'invoices/includes/invoice_table.html' with invoices=page_obj %}
+</div>
+<p class="result">Найдено счетов: {{ page_obj.paginator.count }}</p>
+{% if page_obj.has_other_pages %}
+<nav aria-label="Страницы счетов">
+    {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">Назад</a>{% endif %}
+    <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

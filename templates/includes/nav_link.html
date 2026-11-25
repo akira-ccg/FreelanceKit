@@ -1,0 +1,4 @@
+<a href="{% url route %}"{% if request.resolver_match.namespace == section %} aria-current="page"{% endif %}>
+    {% include 'includes/icon.html' with name=icon %}<span>{{ label }}</span>
+    {% if section == 'invoices' %}<small>{{ user.invoices.count }}</small>{% endif %}
+</a>

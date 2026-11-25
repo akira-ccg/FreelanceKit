@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% load workspace %}
+{% block title %}Счёт {{ invoice.number }} — FreelanceKit{% endblock %}
+{% block breadcrumb %}Счёт № {{ invoice.number }}{% endblock %}
+{% block layout %}invoice-page{% endblock %}
+{% block content %}
+<a class="back-link text-link" href="{% url 'invoices:list' %}">{% include 'includes/icon.html' with name='back' %}К списку счетов</a>
+<div class="page-heading"><h1>Счёт № {{ invoice.number }}</h1>{% include 'invoices/includes/status.html' %}</div>
+{% with unit=invoice.currency|currency_symbol total=invoice.total %}
+<div class="detail-grid">
+    <article class="panel invoice-paper">
+        <div class="paper-top">{% include 'includes/brand.html' %}<span>№ {{ invoice.number }}</span></div>
+        <h2>Счёт на оплату</h2>
+        <p class="doc-total">{{ total|floatformat:'-2g' }} {{ unit }}</p>
+        <div class="parties">
+            <div><small>Исполнитель</small><a href="{% url 'accounts:profile' %}">{{ user.freelancer_profile.name|default:'Заполнить профиль' }}</a></div>
+            <div><small>Заказчик</small><a href="{% url 'client:detail' invoice.client_id %}">{{ invoice.client.name }}</a>{% if invoice.client.is_archived %} (в архиве){% endif %}</div>
+        </div>
+        <table class="items">
+            <thead><tr><th>Услуга</th><th class="amount">Сумма</th></tr></thead>
+            <tbody>{% for item in invoice.items.all %}
+                <tr><td>{{ item.description }}<small>{{ item.quantity|floatformat:'-3g' }} × {{ item.unit_price|floatformat:'-2g' }} {{ unit }}</small></td><td class="amount">{{ item.amount|floatformat:'-2g' }} {{ unit }}</td></tr>
+            {% endfor %}</tbody>
+            <tfoot><tr><th>Итого</th><td class="amount">{{ total|floatformat:'-2g' }} {{ unit }}</td></tr></tfoot>
+        </table>
+    </article>
+    <div class="detail-aside">
+        <section class="panel sidebox">
+            <h2>Реквизиты счёта</h2>
+            <dl>
+                <dt>Дата выставления</dt><dd>{{ invoice.issue_date|date:'j E Y' }}</dd>
+                <dt>Срок оплаты</dt><dd>{{ invoice.due_date|date:'j E Y' }}</dd>
+                <dt>Договор</dt><dd>{% if invoice.contract %}<a href="{% url 'contracts:detail' invoice.contract_id %}">{{ invoice.contract.number }}</a>{% else %}Без договора{% endif %}</dd>
+                <dt>Валюта</dt><dd>{{ invoice.currency }}</dd>
+            </dl>
+        </section>
+        <section class="panel sidebox">
+            <h2>Учёт оплаты</h2>
+            {% if invoice.status == 'paid' %}
+                <p>Полная оплата отмечена {{ invoice.paid_at|date:'d.m.Y H:i' }}.</p>
+            {% elif invoice.status == 'draft' %}
+                <p>Счёт сохранён как черновик.</p>
+                <div class="doc-actions"><a href="{% url 'invoices:edit' invoice.pk %}">Редактировать черновик</a><a href="{% url 'invoices:delete' invoice.pk %}">Удалить черновик</a></div>
+            {% elif invoice.status == 'cancelled' %}<p>Счёт отменён.</p>
+            {% else %}
+                <p>{% if invoice.is_overdue %}Срок оплаты истёк{% else %}Ожидается оплата до{% endif %} {{ invoice.due_date|date:'j E Y' }}.</p>
+            {% endif %}
+            {% if 'paid' in transitions %}
+                <p>Отметьте оплату после получения полной суммы.</p>
+                <form method="post" action="{% url 'invoices:pay' invoice.pk %}">{% csrf_token %}<button type="submit">Отметить полную оплату</button></form>
+            {% endif %}
+            {% if 'cancelled' in transitions %}
+                <form method="post" action="{% url 'invoices:cancel' invoice.pk %}">{% csrf_token %}<button class="secondary" type="submit">Отменить счёт</button></form>
+            {% endif %}
+        </section>
+    </div>
+</div>
+{% endwith %}
+<section class="panel versions">
+    {% url 'documents:invoice_release' invoice.pk as release_url %}
+    {% include 'documents/includes/versions.html' %}
+</section>
+{% endblock %}

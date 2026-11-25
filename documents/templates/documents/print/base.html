@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<style>
+@page { size: A4; margin: 20mm; @bottom-center { content: "Страница " counter(page) " из " counter(pages); font-size: 9pt; } }
+body { font-family: Arial, "DejaVu Sans", sans-serif; font-size: 11pt; line-height: 1.4; }
+h1 { font-size: 16pt; margin: 0 0 12pt; }
+h2 { font-size: 12pt; margin: 12pt 0 6pt; }
+p { margin: 0 0 6pt; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 10pt; }
+thead { display: table-header-group; }
+th, td { border: 0.5pt solid #555; padding: 5pt; vertical-align: top; overflow-wrap: anywhere; }
+.num { text-align: right; }
+.total { text-align: right; font-weight: bold; margin-top: 10pt; }
+</style></head><body>
+{% block document %}{% endblock %}
+<p>Версия документа: {{ d.version_number }}</p>
+</body></html>

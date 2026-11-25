@@ -16,6 +16,7 @@ db.sqlite3-*
 # Пользовательские файлы и собранная статика
 media/
 staticfiles/
+private_documents/
 
 # Настройки редакторов
 .idea/

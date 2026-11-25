@@ -1,23 +1,64 @@
+{% load static workspace %}
 <!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}FreelanceKit{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'images/fold.svg' %}">
+    <script src="{% static 'js/theme.js' %}"></script>
+    <link rel="stylesheet" href="{% stylesheet_url 'css/app.css' %}">
+    {% if user.is_authenticated %}<link rel="stylesheet" href="{% stylesheet_url 'css/workspace.css' %}">{% endif %}
+    {% block scripts %}{% endblock %}
 </head>
-<body>
-    <header>
-        <a href="{% url 'dashboard:index' %}">FreelanceKit</a>
-
-        {% if user.is_authenticated %}
-            <form method="post" action="{% url 'accounts:logout' %}">
-                {% csrf_token %}
-                <button type="submit">Выйти</button>
-            </form>
+<body{% if user.is_authenticated %} class="workspace"{% endif %}>
+    <a class="skip-link" href="#main-content">К содержанию</a>
+    {% if user.is_authenticated %}
+        {% with display_name=user.freelancer_profile.name|default:user.get_full_name|default:user.username %}
+        <aside class="rail">
+            <a class="rail-brand" href="{% url 'dashboard:index' %}">{% include 'includes/brand.html' %}</a>
+            <p class="nav-label">Рабочее пространство</p>
+            <nav class="section-nav" aria-label="Основная навигация">
+                {% include 'includes/nav_link.html' with route='dashboard:index' section='dashboard' icon='grid' label='Обзор' %}
+                {% include 'includes/nav_link.html' with route='client:list' section='client' icon='clients' label='Клиенты' %}
+                {% include 'includes/nav_link.html' with route='contracts:list' section='contracts' icon='contract' label='Договоры' %}
+                {% include 'includes/nav_link.html' with route='invoices:list' section='invoices' icon='invoice' label='Счета' %}
+            </nav>
+            <div class="account-nav">
+                <a class="identity" href="{% url 'accounts:profile' %}"{% if request.resolver_match.namespace == 'accounts' %} aria-current="page"{% endif %}>
+                    <span class="avatar">{{ display_name|initials }}</span>
+                    <span><b>{{ display_name }}</b><small>Мой профиль</small></span>
+                </a>
+                <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}
+                    <button class="exit" title="Выйти" aria-label="Выйти" type="submit">{% include 'includes/icon.html' with name='exit' %}</button>
+                </form>
+            </div>
+        </aside>
+        <header class="workspace-header">
+            <a class="mobile-brand" href="{% url 'dashboard:index' %}">{% include 'includes/brand.html' %}</a>
+            <div class="breadcrumb"><a href="{% url 'dashboard:index' %}">Кабинет</a>{% include 'includes/icon.html' with name='chevron' %}
+                <span>{% block breadcrumb %}{% with area=request.resolver_match.namespace %}{% if area == 'client' %}Клиенты{% elif area == 'contracts' %}Договоры{% elif area == 'invoices' %}Счета{% elif area == 'accounts' %}Мой профиль{% else %}Обзор{% endif %}{% endwith %}{% endblock %}</span>
+            </div>
+            <div class="header-tools">
+                <time class="today" datetime="{% now 'Y-m-d' %}">{% include 'includes/icon.html' with name='calendar' %}{% now 'j E Y' %}</time>
+                {% include 'includes/theme_switch.html' %}
+                <a class="avatar mobile-account" href="{% url 'accounts:profile' %}" aria-label="Мой профиль">{{ display_name|initials }}</a>
+            </div>
+        </header>
+        {% endwith %}
+    {% else %}
+        <header class="app-header"><div class="header-content">
+            <a class="guest-brand" href="{% url 'dashboard:index' %}">{% include 'includes/brand.html' %}</a>
+            <div class="header-tools">
+                <span class="account-label">{% include 'includes/icon.html' with name='user' %}Личный кабинет</span>
+                {% include 'includes/theme_switch.html' %}
+            </div>
+        </div></header>
+    {% endif %}
+    <main id="main-content" class="main-content {% block layout %}content-page{% endblock %}" tabindex="-1">
+        {% if messages %}
+            <ul class="messages" aria-live="polite">{% for message in messages %}<li class="{{ message.tags }}">{{ message }}</li>{% endfor %}</ul>
         {% endif %}
-    </header>
-
-    <main>
         {% block content %}{% endblock %}
     </main>
 </body>

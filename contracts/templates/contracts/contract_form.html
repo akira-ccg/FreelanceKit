@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{% if contract %}Редактирование черновика{% else %}Новый договор{% endif %} — FreelanceKit{% endblock %}
+{% block content %}
+<h1>{% if contract %}Редактирование черновика{% else %}Новый договор{% endif %}</h1>
+<p>Номер вводится вручную и должен быть уникальным среди ваших договоров.</p>
+<p>Для нового договора выберите активного клиента. Текущего архивного клиента можно сохранить при редактировании.</p>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Сохранить черновик</button>
+</form>
+<p>{% if contract %}<a href="{% url 'contracts:detail' contract.pk %}">Отмена</a>{% else %}<a href="{% url 'contracts:list' %}">Отмена</a>{% endif %}</p>
+{% endblock %}

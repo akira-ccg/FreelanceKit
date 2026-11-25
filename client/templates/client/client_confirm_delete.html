@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Удаление клиента — FreelanceKit{% endblock %}
+{% block content %}
+<h1>Удаление клиента</h1>
+<p>Удалить клиента «{{ client.name }}»? Это действие нельзя отменить.</p>
+<p>Чтобы сохранить данные клиента, используйте архивирование в его карточке.</p>
+<form method="post">
+    {% csrf_token %}
+    <button type="submit">Подтвердить удаление</button>
+</form>
+<p><a href="{% url 'client:detail' client.pk %}">Отмена</a></p>
+{% endblock %}

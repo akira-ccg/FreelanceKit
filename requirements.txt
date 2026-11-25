@@ -3,3 +3,24 @@ Django==5.2.17
 python-dotenv==1.2.3
 sqlparse==0.6.0
 tzdata==2026.4
+WeasyPrint==70.0
+docxtpl==0.20.2
+python-docx==1.2.0
+pypdf==6.11.0
+# Проверенные транзитивные зависимости экспорта.
+brotli==1.2.0
+cffi==2.1.1
+cssselect2==0.10.1
+fonttools==4.66.1
+Jinja2==3.1.6
+lxml==6.1.3
+MarkupSafe==3.0.4
+pillow==12.3.0
+pycparser==3.1
+pydyf==0.12.1
+pyphen==0.18.1
+tinycss2==1.5.1
+tinyhtml5==2.1.0
+typing_extensions==4.16.0
+webencodings==0.6.1
+zopfli==0.4.3

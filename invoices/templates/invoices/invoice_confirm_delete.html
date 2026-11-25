@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Удаление черновика счёта — FreelanceKit{% endblock %}
+{% block content %}
+<h1>Удаление черновика счёта</h1>
+<p>Удалить счёт «{{ invoice.number }}» и все его позиции? Это действие нельзя отменить.</p>
+<p>Счёт с выпущенными версиями удалить нельзя.</p>
+<form method="post">
+    {% csrf_token %}<button type="submit">Подтвердить удаление</button>
+</form>
+<p><a href="{% url 'invoices:detail' invoice.pk %}">Отмена</a></p>
+{% endblock %}

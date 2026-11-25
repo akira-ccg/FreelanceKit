@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Редактирование профиля — FreelanceKit{% endblock %}
+{% block content %}
+<h1>Редактирование профиля</h1>
+<p>Реквизиты можно заполнить позже, перед выпуском документов.</p>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Сохранить</button>
+</form>
+<p><a href="{% url 'accounts:profile' %}">Отмена</a></p>
+{% endblock %}

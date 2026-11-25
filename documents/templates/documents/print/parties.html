@@ -1,0 +1,13 @@
+<h2>Исполнитель</h2>
+<p class="text">{{ d.performer.name }}</p>
+{% if d.performer.email %}<p class="text">Email: {{ d.performer.email }}</p>{% endif %}
+{% if d.performer.phone %}<p class="text">Телефон: {{ d.performer.phone }}</p>{% endif %}
+{% if d.performer.address %}<p class="text">Адрес: {{ d.performer.address }}</p>{% endif %}
+{% if d.performer.document_details %}<p class="text">Реквизиты: {{ d.performer.document_details }}</p>{% endif %}
+<h2>Заказчик</h2>
+<p class="text">{{ d.client.name }}</p>
+{% if d.client.company %}<p class="text">Компания: {{ d.client.company }}</p>{% endif %}
+{% if d.client.email %}<p class="text">Email: {{ d.client.email }}</p>{% endif %}
+{% if d.client.phone %}<p class="text">Телефон: {{ d.client.phone }}</p>{% endif %}
+{% if d.client.address %}<p class="text">Адрес: {{ d.client.address }}</p>{% endif %}
+{% if d.client.document_details %}<p class="text">Реквизиты: {{ d.client.document_details }}</p>{% endif %}

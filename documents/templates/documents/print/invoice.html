@@ -1,0 +1,12 @@
+{% extends "documents/print/base.html" %}
+{% block document %}
+<h1 class="text">Счёт № {{ d.number }}</h1>
+<p>Дата выставления: {{ d.issue_date }}</p><p>Срок оплаты: {{ d.due_date }}</p>
+<p class="text">Договор: {{ d.contract_number|default:"Без договора" }}</p>
+{% include "documents/print/parties.html" %}
+<h2>Услуги</h2>
+<table><colgroup><col style="width:6%"><col style="width:40%"><col style="width:17%"><col style="width:18%"><col style="width:19%"></colgroup>
+<thead><tr><th>№</th><th>Описание услуги</th><th>Количество</th><th>Цена, {{ d.currency }}</th><th>Сумма, {{ d.currency }}</th></tr></thead>
+<tbody>{% for item in d.items %}<tr><td>{{ item.index }}</td><td class="text">{{ item.description }}</td><td class="num">{{ item.quantity }}</td><td class="num">{{ item.unit_price }}</td><td class="num">{{ item.amount }}</td></tr>{% endfor %}</tbody></table>
+<p class="total">Итого: {{ d.total }} {{ d.currency }}</p>
+{% endblock %}
