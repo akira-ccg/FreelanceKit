@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
-from django.db.models import F, Max
+from django.db.models import Max
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from pypdf import PdfReader
@@ -65,12 +65,8 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
     final_directory = None
     try:
         with transaction.atomic(durable=True):
-            # First operation is a write: acquire SQLite's writer lock before any
-            # reads. PostgreSQL also locks the source row. No MAX+1 race or stale
-            # SQLite read transaction upgrading to a writer.
-            if not model.objects.filter(pk=pk, owner=owner).update(updated_at=F("updated_at")):
-                get_object_or_404(model.objects.filter(owner=owner), pk=pk)
-            source = model.objects.select_for_update().get(pk=pk, owner=owner)
+            # Serialize version numbering and status changes for this source.
+            source = get_object_or_404(model.objects.select_for_update().filter(owner=owner), pk=pk)
             previous = DocumentVersion.objects.filter(owner=owner, request_key=key).first()
             if previous:
                 if getattr(previous, f"{kind}_id") != pk:
@@ -78,9 +74,10 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
                 return ensure_complete(previous)
             if issue_only and source.status != Invoice.Status.DRAFT:
                 raise ValidationError("Этот переход статуса счёта запрещён.")
-            source.client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=source.client_id)
+            # Both exports and invoice edits lock a contract before its client.
             if kind == "invoice" and source.contract_id:
                 source.contract = get_object_or_404(Contract.objects.select_for_update().filter(owner=owner, client_id=source.client_id), pk=source.contract_id)
+            source.client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=source.client_id)
             snapshot = prepare_snapshot(source, kind)
             versions = DocumentVersion.objects.filter(**{kind: source})
             number = (versions.aggregate(last=Max("number"))["last"] or 0) + 1

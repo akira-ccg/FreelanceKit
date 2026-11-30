@@ -22,9 +22,7 @@ def storage_lock():
     root = private_root()
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".storage.lock").open("a+b") as stream:
-        if stream.tell() == 0:
-            stream.write(b"0")
-            stream.flush()
+        # The Windows lock can cover bytes beyond the end of an empty file.
         deadline = time.monotonic() + 30
         while True:
             try:

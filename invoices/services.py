@@ -53,14 +53,15 @@ def save_invoice_draft(*, owner, data, items, pk=None, expected_item_ids=()):
     submitted_ids = [item["id"] for item in items if item.get("id") is not None]
     if len(submitted_ids) != len(set(submitted_ids)) or not set(submitted_ids).issubset(current_ids):
         raise ValidationError("Позиции должны принадлежать редактируемому счёту.")
-    client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=data["client"].pk)
-    if client.is_archived and client.pk != invoice.client_id:
-        raise ValidationError({"client": "Для нового назначения выберите активного клиента."})
+    # Match document releases to avoid acquiring these locks in reverse order.
     contract = data.get("contract")
     if contract:
         contract = get_object_or_404(Contract.objects.select_for_update().filter(owner=owner), pk=contract.pk)
-        if contract.client_id != client.pk:
-            raise ValidationError({"contract": "Договор должен относиться к выбранному клиенту."})
+    client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=data["client"].pk)
+    if client.is_archived and client.pk != invoice.client_id:
+        raise ValidationError({"client": "Для нового назначения выберите активного клиента."})
+    if contract and contract.client_id != client.pk:
+        raise ValidationError({"contract": "Договор должен относиться к выбранному клиенту."})
     for field in INVOICE_FIELDS:
         setattr(invoice, field, data[field])
     invoice.client, invoice.contract = client, contract

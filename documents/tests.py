@@ -118,7 +118,6 @@ class DocumentTests(DocumentFixtures, TestCase):
             self.assertEqual(file.sha256, old_files[file.pk][0])
             response = self.client.get(reverse("documents:download", args=[file.pk]))
             self.assertEqual(b"".join(response.streaming_content), old_files[file.pk][1])
-            response.close()
 
     def test_cards_explain_missing_performer_before_release_without_creating_profile(self):
         for name in ("", " \n ", None):
@@ -165,7 +164,6 @@ class DocumentTests(DocumentFixtures, TestCase):
             self.assertEqual(download.status_code, 200)
             self.assertIn("attachment;", download["Content-Disposition"])
             content = b"".join(download.streaming_content)
-            download.close()
             if file.format == "pdf":
                 self.assertTrue(content.startswith(b"%PDF-"))
                 self.assertIn("Исполнитель для договора", PdfReader(BytesIO(content)).pages[0].extract_text())
@@ -189,7 +187,6 @@ class DocumentTests(DocumentFixtures, TestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(b"".join(response.streaming_content), checked_file(file).read_bytes())
-            response.close()
 
     def test_real_formats_use_exact_shared_snapshot_and_cyrillic(self):
         for kind in ("contract", "invoice"):
@@ -371,7 +368,6 @@ class DocumentTests(DocumentFixtures, TestCase):
             self.assertEqual(b"".join(response.streaming_content), checked_file(file).read_bytes())
             self.assertIn("attachment", response["Content-Disposition"])
             self.assertEqual(response["Cache-Control"], "private, no-store")
-            response.close()
             self.client.force_login(self.other)
             self.assertEqual(self.client.get(url).status_code, 404)
             self.client.logout()
