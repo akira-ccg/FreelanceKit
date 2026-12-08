@@ -1,0 +1,17 @@
+# Include only the Django application and its runtime assets.
+*
+!manage.py
+!requirements.txt
+!accounts/
+!client/
+!config/
+!contracts/
+!dashboard/
+!documents/
+!invoices/
+!static/
+!templates/
+**/__pycache__/
+**/*.py[cod]
+**/.env
+**/.env.*
