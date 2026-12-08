@@ -1,0 +1,23 @@
+groups:
+  - name: freelancekit
+    rules:
+      - alert: FreelanceKitWebDown
+        expr: up{job="freelancekit"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus не может получить метрики FreelanceKit."
+      - alert: FreelanceKitDatabaseDown
+        expr: (freelancekit_database_up{job="freelancekit"} == 0) and (up{job="freelancekit"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Django не может выполнить запрос к PostgreSQL."
+      - alert: FreelanceKitHttpErrors
+        expr: sum(increase(freelancekit_http_server_errors_total{job="freelancekit"}[5m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "За последние пять минут приложение вернуло не менее трёх ошибок HTTP 5xx."

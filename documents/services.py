@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from time import perf_counter
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ValidationError
@@ -13,6 +14,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from client.models import Client
+from config.monitoring import observe_release
 from contracts.models import Contract
 from invoices.models import Invoice
 from .exporters.docx import export_docx
@@ -26,12 +28,18 @@ logger = logging.getLogger(__name__)
 
 
 def release_version(*, owner, kind, pk, request_key, issue_only=False):
+    started = perf_counter()
+    outcome = "failed"
     try:
         with storage_lock():
-            return _release_version(owner=owner, kind=kind, pk=pk, request_key=request_key, issue_only=issue_only)
+            version, result = _release_version(owner=owner, kind=kind, pk=pk, request_key=request_key, issue_only=issue_only)
+        outcome = result
+        return version
     except OSError as error:
         logger.exception("Private document storage unavailable")
         raise ValidationError("Приватное хранилище недоступно. Выпуск отменён; обратитесь к администратору.") from error
+    finally:
+        observe_release(kind, outcome, perf_counter() - started)
 
 
 def _release_version(*, owner, kind, pk, request_key, issue_only=False):
@@ -58,7 +66,7 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
             if previous:
                 if getattr(previous, f"{kind}_id") != pk:
                     raise ValidationError("Ключ выпуска уже использован для другого документа.")
-                return ensure_complete(previous)
+                return ensure_complete(previous), "replayed"
             if issue_only and source.status != Invoice.Status.DRAFT:
                 raise ValidationError("Этот переход статуса счёта запрещён.")
             # Both exports and invoice edits lock a contract before its client.
@@ -101,7 +109,7 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
                     file.save()
                 if kind == "invoice" and source.status == Invoice.Status.DRAFT:
                     Invoice.objects.filter(pk=pk, owner=owner, status=Invoice.Status.DRAFT).update(status=Invoice.Status.ISSUED, updated_at=timezone.now())
-        return version
+        return version, "created"
     except BaseException as error:
         if final_directory is not None:
             # A commit can succeed before its acknowledgement/callback fails.

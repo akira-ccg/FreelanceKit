@@ -97,6 +97,49 @@ docker compose up --build --wait
 Эта команда создаёт отдельную тестовую базу в PostgreSQL.
 После изменений кода пересоберите приложение той же командой `up --build --wait`.
 
+## Логи и мониторинг
+
+Django пишет в stdout по одной JSON-записи на запрос к приложению. Запись содержит
+время UTC, метод, имя маршрута, статус, длительность в миллисекундах и
+`request_id`. Идентификатор также возвращается в заголовке `X-Request-ID`.
+По нему можно найти ошибку и связанные события выпуска PDF/DOCX. Для выпуска
+фиксируются тип документа и результат `created`, `replayed` или `failed`.
+Параметры URL, содержимое форм, cookies и заголовки авторизации в журнал запросов
+не попадают. Успешные служебные проверки пропускаются. Для журнала приложения
+Docker хранит до трёх файлов по 10 МБ. Уровень по умолчанию — `LOG_LEVEL=INFO`.
+
+```powershell
+docker compose logs -f --no-log-prefix web
+```
+
+Для проверки процесса откройте [liveness](http://127.0.0.1:8000/health/live/).
+Docker проверяет [readiness](http://127.0.0.1:8000/health/ready/) через запрос
+`SELECT 1` к PostgreSQL с правами веб-приложения. Если запрос не проходит,
+readiness возвращает HTTP 503.
+
+Чтобы включить Prometheus на новой установке, задайте в `.env`
+`COMPOSE_PROFILES=monitoring` и отдельный случайный `METRICS_TOKEN`. Токен
+можно сгенерировать командой `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+Запустите `docker compose up --build --wait`. Адрес панели по умолчанию —
+127.0.0.1:9090. Порт задаётся переменной `PROMETHEUS_PORT`.
+
+Prometheus опрашивает `/metrics/` с Bearer-токеном каждые 15 секунд и хранит
+историю в томе `prometheus_data`. На [странице целей](http://127.0.0.1:9090/targets)
+состояние `UP` подтверждает сбор. В [панели запросов](http://127.0.0.1:9090/query)
+можно посмотреть следующие показатели.
+
+| Показатель | Запрос PromQL |
+| --- | --- |
+| Доступность PostgreSQL для Django (1 или 0) | `freelancekit_database_up` |
+| HTTP-запросы в секунду по статусам | `sum by (status) (rate(freelancekit_http_requests_total[5m]))` |
+| 95-й процентиль времени ответа по маршрутам, в секундах | `histogram_quantile(0.95, sum by (le, view) (rate(freelancekit_http_request_duration_seconds_bucket[5m])))` |
+| Результаты выпуска документов по типу | `sum by (kind, outcome) (freelancekit_document_releases_total)` |
+| Память процесса Django в Docker, в байтах | `process_resident_memory_bytes{job="freelancekit"}` |
+
+Откройте [страницу оповещений](http://127.0.0.1:9090/alerts), чтобы увидеть
+состояние трёх правил. Они срабатывают при недоступности сбора метрик или базы
+дольше минуты, а также при трёх и более ошибках HTTP 5xx за пять минут.
+
 ## Локальный запуск (PowerShell)
 
 Используйте Python 3.13, PostgreSQL 14 или новее и зависимости из `requirements.txt`.

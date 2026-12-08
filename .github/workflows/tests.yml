@@ -30,6 +30,13 @@ jobs:
       POSTGRES_PORT: "5432"
     steps:
       - uses: actions/checkout@v6
+      - name: Validate Prometheus configuration and exercise alert rules
+        env:
+          METRICS_TOKEN: ephemeral-scrape-token-for-ci-only
+        run: |
+          docker compose --env-file .env.example run --rm --no-deps -T \
+            --volume "./monitoring:/checks:ro" --entrypoint /bin/sh prometheus -ec \
+            'promtool check config /etc/prometheus/prometheus.yml && promtool test rules /checks/alerts.test.yml'
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"

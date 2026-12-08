@@ -1,0 +1,39 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 15s
+
+tests:
+  - name: database failure, scrape failure, recovery and a burst of server errors
+    interval: 15s
+    input_series:
+      - series: 'up{job="freelancekit",instance="web:8000"}'
+        values: "1x5 0x5 1x25"
+      - series: 'freelancekit_database_up{job="freelancekit",instance="web:8000"}'
+        values: "0x11 1x25"
+      - series: 'freelancekit_http_server_errors_total{job="freelancekit",instance="web:8000"}'
+        values: "0x11 1 2 3x23"
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 45s
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 1m
+        exp_samples:
+          - labels: '{alertname="FreelanceKitDatabaseDown"}'
+            value: 1
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 2m30s
+        exp_samples:
+          - labels: '{alertname="FreelanceKitWebDown"}'
+            value: 1
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 3m15s
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 3m30s
+        exp_samples:
+          - labels: '{alertname="FreelanceKitHttpErrors"}'
+            value: 1
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 9m
+        exp_samples: []

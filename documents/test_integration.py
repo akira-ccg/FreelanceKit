@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Barrier
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connections
@@ -13,6 +14,7 @@ from django.urls import reverse
 
 from accounts.models import FreelancerProfile
 from client.models import Client
+from config.monitoring import registry
 from contracts.models import Contract
 from invoices.models import Invoice
 from .models import DocumentFile, DocumentVersion
@@ -21,6 +23,24 @@ from .tests import DocumentFixtures
 
 @tag("integration")
 class DocumentWorkflowTests(DocumentFixtures, TestCase):
+    def test_release_metrics_distinguish_new_replayed_and_failed_attempts(self):
+        def attempts(outcome):
+            return registry.get_sample_value("freelancekit_document_releases_total", {
+                "kind": "contract", "outcome": outcome,
+            }) or 0
+
+        outcomes = ("created", "replayed", "failed")
+        before = {outcome: attempts(outcome) for outcome in outcomes}
+        key = uuid4()
+        with self.assertLogs("freelancekit.documents", level="INFO") as events:
+            first = self.release(key=key)
+            self.assertEqual(self.release(key=key).pk, first.pk)
+            with self.assertRaises(ValidationError):
+                self.release(key="invalid-key")
+        self.assertEqual([r.outcome for r in events.records], list(outcomes))
+        for outcome in outcomes:
+            self.assertEqual(attempts(outcome), before[outcome] + 1)
+
     @tag("idempotency")
     def test_issue_and_release_urls_replay_the_same_invoice_after_payment(self):
         issue = reverse("invoices:issue", args=[self.invoice.pk])

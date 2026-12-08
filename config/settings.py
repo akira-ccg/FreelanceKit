@@ -29,7 +29,31 @@ SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", ".localhost,127.0.0.1,[::1]").split(",")
+    if host.strip()
+]
+
+METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"json": {"()": "config.logging.JsonFormatter"}},
+    "filters": {"application_records": {"()": "config.logging.ApplicationRecords"}},
+    "handlers": {
+        "json_console": {
+            "class": "logging.StreamHandler", "stream": "ext://sys.stdout",
+            "formatter": "json", "filters": ["application_records"],
+        },
+    },
+    "root": {"handlers": ["json_console"], "level": "WARNING"},
+    "loggers": {
+        "django": {"handlers": ["json_console"], "level": "WARNING", "propagate": False},
+        "django.server": {"handlers": [], "level": "WARNING", "propagate": True},
+        "freelancekit": {"level": os.environ.get("LOG_LEVEL", "INFO").upper()},
+        "documents": {"level": os.environ.get("LOG_LEVEL", "INFO").upper()},
+    },
+}
 
 
 # Application definition
@@ -50,6 +74,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'config.monitoring.request_monitoring',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -90,6 +115,7 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "OPTIONS": {"connect_timeout": 3},
     }
 }
 

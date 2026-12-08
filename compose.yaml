@@ -4,9 +4,16 @@ x-postgres-admin: &postgres-admin
 
 x-django-env: &django-env
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
   POSTGRES_DB: ${POSTGRES_DB:-freelancekit}
   POSTGRES_HOST: db
   POSTGRES_PORT: "5432"
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   db:
@@ -26,6 +33,7 @@ services:
 
   migrate:
     build: .
+    logging: *logging
     environment:
       <<: [*postgres-admin, *django-env]
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set a separate POSTGRES_APP_PASSWORD in .env}
@@ -36,8 +44,11 @@ services:
 
   web:
     build: .
+    logging: *logging
     environment:
       <<: *django-env
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-.localhost,127.0.0.1,[::1]},web"
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       POSTGRES_USER: freelancekit_web
       POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set a separate POSTGRES_APP_PASSWORD in .env}
       PRIVATE_DOCUMENT_ROOT: /app/private_documents
@@ -49,12 +60,36 @@ services:
     volumes:
       - private_documents:/app/private_documents
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/accounts/login/', timeout=3).close()"]
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready/', timeout=5).close()"]
       interval: 10s
-      timeout: 5s
+      timeout: 6s
       retries: 6
       start_period: 15s
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [monitoring]
+    logging: *logging
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    secrets:
+      - metrics_token
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
 
 volumes:
   postgres_data:
   private_documents:
+  prometheus_data:
