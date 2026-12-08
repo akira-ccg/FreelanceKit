@@ -89,6 +89,17 @@ CREATE DATABASE freelancekit OWNER freelancekit;
 сервера. Для локального сервера на стандартном порту используются
 `POSTGRES_HOST=127.0.0.1` и `POSTGRES_PORT=5432`.
 
+Если PostgreSQL запущен как отдельный локальный экземпляр под вашей учётной
+записью Windows, можно настроить его запуск при входе в систему. Для этого
+нужны существующий каталог данных и `pg_ctl.exe` в `PATH`.
+
+```powershell
+.\scripts\register-postgres-autostart.ps1
+```
+
+По умолчанию скрипт использует `%LOCALAPPDATA%\FreelanceKit\postgres`.
+Для другого существующего каталога передайте параметр `-DataDirectory`.
+
 Для новой установки создайте схему и первого пользователя. Если у вас уже
 есть `db.sqlite3`, начните с раздела [Перенос из SQLite](#перенос-из-sqlite).
 
