@@ -1,9 +1,17 @@
-from django.db import models
-from django.contrib.auth.models import AbstractUser
 from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+from django.db.models.functions import Upper
+
 
 class User(AbstractUser):
-    pass
+    class Meta(AbstractUser.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                Upper("username"), name="accounts_user_username_ci_unique",
+                violation_error_message="Это имя пользователя уже занято.",
+            ),
+        ]
 
 
 class FreelancerProfile(models.Model):

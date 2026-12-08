@@ -24,6 +24,9 @@ class Client(models.Model):
         ordering = ("name", "pk")
         verbose_name = "Клиент"
         verbose_name_plural = "Клиенты"
+        constraints = [
+            models.UniqueConstraint(fields=("id", "owner"), name="client_id_owner_key"),
+        ]
 
     def __str__(self) -> str:
         return self.name

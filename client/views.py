@@ -6,7 +6,9 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError, RestrictedError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import ClientForm
@@ -64,7 +66,9 @@ def client_edit(request, pk):
     client = _own_client(request, pk)
     form = ClientForm(request.POST if request.method == "POST" else None, instance=client)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        changes = {name: form.cleaned_data[name] for name in form.changed_data}
+        if not Client.objects.filter(pk=pk, owner=request.user).update(**changes, updated_at=timezone.now()):
+            raise Http404
         messages.success(request, "Клиент сохранён.")
         return redirect("client:detail", pk=client.pk)
     return render(request, "client/client_form.html", {"form": form, "client": client})

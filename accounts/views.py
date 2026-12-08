@@ -6,9 +6,10 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
+from psycopg.errors import UniqueViolation
 
 from .forms import FreelancerProfileForm, RegistrationForm
-from .models import FreelancerProfile, User
+from .models import FreelancerProfile
 
 
 @sensitive_post_parameters("password1", "password2")
@@ -23,9 +24,12 @@ def register(request):
         try:
             with transaction.atomic():
                 user = form.save()
-        except IntegrityError:
+        except IntegrityError as error:
             # Another request may claim the username after form validation.
-            if not User.objects.filter(username=form.cleaned_data["username"]).exists():
+            cause = error.__cause__
+            if not isinstance(cause, UniqueViolation) or cause.diag.constraint_name not in (
+                "accounts_user_username_key", "accounts_user_username_ci_unique",
+            ):
                 raise
             form.add_error("username", "Это имя пользователя уже занято.")
         else:
@@ -55,9 +59,7 @@ def profile_edit(request):
     profile = _own_profile(request.user)
     form = FreelancerProfileForm(request.POST if request.method == "POST" else None, instance=profile)
     if request.method == "POST" and form.is_valid():
-        profile = form.save(commit=False)
-        profile.user = request.user
-        profile.save()
+        FreelancerProfile.objects.update_or_create(user=request.user, defaults=form.cleaned_data)
         messages.success(request, "Профиль сохранён.")
         return redirect("accounts:profile")
     return render(request, "accounts/profile_form.html", {"form": form})

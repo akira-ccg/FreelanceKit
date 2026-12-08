@@ -39,6 +39,7 @@ class Invoice(models.Model):
         verbose_name = "Счёт"
         verbose_name_plural = "Счета"
         constraints = [
+            models.UniqueConstraint(fields=("id", "owner"), name="invoice_id_owner_key"),
             models.UniqueConstraint(fields=("owner", "number"), name="invoice_owner_number_unique", violation_error_message="Счёт с таким номером уже существует у вас."),
             models.CheckConstraint(condition=models.Q(due_date__gte=models.F("issue_date")), name="invoice_dates_valid", violation_error_message="Срок оплаты не может быть раньше даты выставления."),
             models.CheckConstraint(condition=models.Q(status__in=["draft", "issued", "paid", "cancelled"]), name="invoice_status_valid"),

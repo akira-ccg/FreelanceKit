@@ -33,6 +33,8 @@ class Contract(models.Model):
         verbose_name = "Договор"
         verbose_name_plural = "Договоры"
         constraints = [
+            models.UniqueConstraint(fields=("id", "owner"), name="contract_id_owner_key"),
+            models.UniqueConstraint(fields=("id", "client"), name="contract_id_client_key"),
             models.UniqueConstraint(
                 fields=("owner", "number"), name="contract_owner_number_unique",
                 violation_error_message="Договор с таким номером уже существует у вас.",

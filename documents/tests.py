@@ -358,6 +358,34 @@ class DocumentTests(DocumentFixtures, TestCase):
         with self.assertRaises(Http404):
             self.release("invoice")
         self.assertFalse(DocumentVersion.objects.exists())
+        # Restore the deliberately inconsistent row before deferred FKs are checked.
+        Contract.objects.filter(pk=self.contract.pk).update(client=self.customer)
+
+    def test_database_enforces_owner_and_client_relationships(self):
+        second_client = Client.objects.create(owner=self.owner, name="Другой заказчик")
+        contract = Contract.objects.filter(pk=self.contract.pk)
+        invoice = Invoice.objects.filter(pk=self.invoice.pk)
+        for constraint, change in (
+            ("contract_client_owner_fk", lambda: contract.update(owner=self.other)),
+            ("invoice_client_owner_fk", lambda: invoice.update(owner=self.other)),
+            ("invoice_contract_client_fk", lambda: invoice.update(client=second_client)),
+            ("invoice_contract_client_fk", lambda: contract.update(client=second_client)),
+        ):
+            with self.subTest(constraint=constraint):
+                with self.assertRaises(IntegrityError) as error, transaction.atomic():
+                    change()
+                    connection.check_constraints()
+                self.assertEqual(error.exception.__cause__.diag.constraint_name, constraint)
+
+        for kind, source in (("contract", self.contract), ("invoice", self.invoice)):
+            with self.subTest(source=kind):
+                with self.assertRaises(IntegrityError) as error, transaction.atomic():
+                    DocumentVersion.objects.create(
+                        owner=self.other, **{kind: source},
+                        request_key=uuid4(), number=1, snapshot={}, template_version="1",
+                    )
+                    connection.check_constraints()
+                self.assertEqual(error.exception.__cause__.diag.constraint_name, f"version_{kind}_owner_fk")
 
     def test_private_downloads_require_authentication_and_owner(self):
         version = self.release()
@@ -385,7 +413,7 @@ class DocumentTests(DocumentFixtures, TestCase):
             self.release(key=key)
         self.assertEqual(DocumentVersion.objects.count(), 1)
         with self.assertRaises(ValidationError):
-            private_path("../db.sqlite3")
+            private_path("../outside.pdf")
 
     def test_release_posts_csrf_owner_and_key_validation(self):
         for kind in ("contract", "invoice"):

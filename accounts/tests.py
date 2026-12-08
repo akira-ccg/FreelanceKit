@@ -1,9 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 
+from .forms import FreelancerProfileForm, RegistrationForm
 from .models import FreelancerProfile
 
 
@@ -150,6 +155,50 @@ class RegistrationTests(TestCase):
         self.assertRedirects(self.client.post(self.url, self.data), reverse("dashboard:index"))
         self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
         self.assertEqual(get_user_model().objects.count(), 1)
+
+
+class ConcurrentAccountWriteTests(TransactionTestCase):
+    def post_together(self, route, form_class, requests):
+        # Both requests must validate the old state before either writes.
+        barrier = Barrier(2, timeout=10)
+        validate = form_class.is_valid
+
+        def validate_together(form):
+            valid = validate(form)
+            barrier.wait()
+            return valid
+
+        def submit(request):
+            browser, data = request
+            try:
+                return browser.post(reverse(route), data)
+            finally:
+                connections.close_all()
+
+        with patch.object(form_class, "is_valid", validate_together), ThreadPoolExecutor(max_workers=2) as pool:
+            return list(pool.map(submit, requests))
+
+    def test_registration_reserves_username_across_case_variants(self):
+        password = "lantern-Garden-485"
+        requests = [(Client(), {"username": name, "password1": password, "password2": password})
+                    for name in ("Studio", "studio")]
+        responses = self.post_together("accounts:register", RegistrationForm, requests)
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 302])
+        rejected = next(r for r in responses if r.status_code == 200)
+        self.assertContains(rejected, "Это имя пользователя уже занято.")
+        self.assertEqual(get_user_model().objects.filter(username__iexact="studio").count(), 1)
+
+    def test_two_first_profile_saves_succeed(self):
+        owner = get_user_model().objects.create_user("freelancer")
+        first, second = Client(), Client()
+        first.force_login(owner)
+        second.force_login(owner)
+        responses = self.post_together("accounts:profile_edit", FreelancerProfileForm, [
+            (first, {"name": "First", "phone": "111"}), (second, {"name": "Second", "phone": "222"}),
+        ])
+        self.assertEqual([r.status_code for r in responses], [302, 302])
+        profile = FreelancerProfile.objects.get(user=owner)
+        self.assertIn((profile.name, profile.phone), {("First", "111"), ("Second", "222")})
 
 
 class ExistingDataMigrationTests(TransactionTestCase):

@@ -1,6 +1,6 @@
 # FreelanceKit
 
-Django-проект для работы фрилансера с клиентами, договорами и счетами.
+Django-проект для работы фрилансера с клиентами, договорами и счетами. Приложение и тесты используют PostgreSQL.
 
 ## Текущее состояние
 
@@ -70,16 +70,20 @@ docs/         — архитектурный план
 
 Для локальной разработки на Windows запустите Docker Desktop в режиме Linux-контейнеров.
 В каталоге проекта используйте существующий `.env`. При первом запуске из нового
-клона скопируйте `.env.example` в `.env` и задайте собственные значения
-`DJANGO_SECRET_KEY` и `POSTGRES_PASSWORD`.
+клона скопируйте `.env.example` в `.env`, задайте `DJANGO_SECRET_KEY` и два
+разных пароля. `POSTGRES_PASSWORD` используется для администрирования базы,
+`POSTGRES_APP_PASSWORD` — для подключения веб-приложения. Если том PostgreSQL
+уже существует, сохраните его прежние `POSTGRES_USER` и `POSTGRES_PASSWORD` и
+добавьте в `.env` новый `POSTGRES_APP_PASSWORD`.
 
 ```powershell
 docker compose up --build --wait
 ```
 
 Откройте [FreelanceKit](http://127.0.0.1:8000/). Если порт занят, задайте
-`WEB_PORT=8001` в `.env` и используйте этот порт в адресе. Сервис `web`
-дожидается готовности PostgreSQL, применяет миграции и запускает Django.
+`WEB_PORT=8001` в `.env` и используйте этот порт в адресе. Сервис `migrate`
+применяет миграции, настраивает права и завершает работу. Затем `web`
+запускает Django под ролью `freelancekit_web` с доступом к данным приложения.
 При первом запуске Compose создаёт отдельную пустую базу. Обычный аккаунт можно
 зарегистрировать на странице входа. Для доступа к Django Admin создайте
 администратора командой `docker compose exec web python manage.py createsuperuser`.
@@ -89,7 +93,8 @@ docker compose up --build --wait
 и сохраняет оба тома до следующего запуска. Контейнеры используют внутренний
 адрес `db:5432`. Установка PostgreSQL на хосте для этого режима не требуется.
 
-Для проверки выполните `docker compose exec web python manage.py test --noinput`.
+Для проверки выполните `docker compose run --rm migrate python manage.py test`.
+Эта команда создаёт отдельную тестовую базу в PostgreSQL.
 После изменений кода пересоберите приложение той же командой `up --build --wait`.
 
 ## Локальный запуск (PowerShell)
@@ -127,8 +132,7 @@ CREATE DATABASE freelancekit OWNER freelancekit;
 По умолчанию скрипт использует `%LOCALAPPDATA%\FreelanceKit\postgres`.
 Для другого существующего каталога передайте параметр `-DataDirectory`.
 
-Для новой установки создайте схему и первого пользователя. Если у вас уже
-есть `db.sqlite3`, начните с раздела [Перенос из SQLite](#перенос-из-sqlite).
+Для новой установки создайте схему PostgreSQL и первого администратора.
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
@@ -146,26 +150,11 @@ CREATE DATABASE freelancekit OWNER freelancekit;
 docxtpl заполняет настоящие DOCX-шаблоны; Word/LibreOffice для выпуска не нужен.
 Подробности хранения, совместимости и проверки: [Документы](docs/documents.md).
 
-## Перенос из SQLite
-
-Остановите приложение на время переноса. Сделайте резервную копию `db.sqlite3`
-через SQLite backup API и сохраните её вместе с копией приватного хранилища вне
-репозитория. К исходной базе должны быть применены миграции этой версии проекта.
-
-Укажите в `.env` пустую базу PostgreSQL. Команда импорта сама применит миграции
-и перенесёт записи в одной транзакции. Запустите её до `migrate` и `createsuperuser`.
-
-```powershell
-.\.venv\Scripts\python.exe manage.py import_sqlite 'D:\Backups\freelancekit.sqlite3'
-.\.venv\Scripts\python.exe manage.py audit_documents
-.\.venv\Scripts\python.exe manage.py runserver
-```
-
-При импорте сохраняются пользователи, пароли, права, сессии, идентификаторы и
-связи, а также снимки и пути выпущенных документов. PDF и DOCX хранятся отдельно.
-На новой машине скопируйте их в каталог, заданный в `PRIVATE_DOCUMENT_ROOT`.
-
 ## Миграции и сохранность данных
+
+Для резервной копии остановите запись в приложение и сохраните дамп PostgreSQL
+вместе с каталогом `PRIVATE_DOCUMENT_ROOT`, где лежат PDF и DOCX. После
+восстановления проверьте файлы командой `python manage.py audit_documents`.
 
 Миграции первого этапа добавляют профиль, адрес и реквизиты клиента, флаг
 архива. Существующие пользователи и клиенты сохраняются; клиенты остаются

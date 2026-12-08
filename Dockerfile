@@ -18,4 +18,4 @@ RUN useradd --create-home --uid 10001 freelancekit \
     && install -d -m 0700 -o freelancekit -g freelancekit /app/private_documents
 USER freelancekit
 
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000 --noreload"]
+CMD ["python", "manage.py", "runserver", "0.0.0.0:8000", "--noreload"]

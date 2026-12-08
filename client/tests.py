@@ -5,6 +5,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import Client as HttpClient, TestCase
 from django.urls import reverse
 
+from .forms import ClientForm
 from .models import Client
 
 
@@ -74,6 +75,21 @@ class ClientTests(TestCase):
         self.assertEqual(Client.objects.count(), 2)
         self.own.refresh_from_db()
         self.assertEqual(self.own.name, "Мой клиент")
+
+    def test_edit_preserves_archive_change_after_form_validation(self):
+        validate = ClientForm.is_valid
+
+        def archive_after_validation(form):
+            valid = validate(form)
+            self.client.post(self.url("archive", self.own.pk))
+            return valid
+
+        with patch.object(ClientForm, "is_valid", archive_after_validation):
+            response = self.client.post(self.url("edit", self.own.pk), {"name": "Новое имя", "email": self.own.email})
+        self.assertRedirects(response, self.url("detail", self.own.pk))
+        self.own.refresh_from_db()
+        self.assertEqual(self.own.name, "Новое имя")
+        self.assertTrue(self.own.is_archived)
 
     def test_delete_requires_confirmation_and_post(self):
         response = self.client.get(self.url("delete", self.own.pk))
