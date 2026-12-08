@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block layout %}login-page{% endblock %}
+{% block content %}
+<div class="login-layout">
+    <aside class="stationery">
+        <div class="stationery-caption">
+            <h2>Рабочее<br>пространство</h2>
+            <p>Клиенты, договоры и счета</p>
+        </div>
+    </aside>
+    <section class="login-panel" aria-labelledby="login-title">
+        <div class="login-inner">
+            <span class="login-symbol">{% include 'includes/icon.html' with name='lock' %}</span>
+            <h1 id="login-title">{% block auth_heading %}{% endblock %}</h1>
+            {% block auth_content %}{% endblock %}
+        </div>
+    </section>
+</div>
+{% endblock %}

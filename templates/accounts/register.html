@@ -1,0 +1,21 @@
+{% extends 'accounts/auth_base.html' %}
+{% block title %}Регистрация — FreelanceKit{% endblock %}
+{% block auth_heading %}Регистрация{% endblock %}
+{% block auth_content %}
+    <form method="post" class="login-form">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for field in form %}
+            <div class="field">
+                {{ field.label_tag }}
+                {{ field.errors }}
+                {{ field }}
+                {% if field.help_text %}
+                    <div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>
+                {% endif %}
+            </div>
+        {% endfor %}
+        <button class="login-submit" type="submit">Создать аккаунт {% include 'includes/icon.html' with name='arrow' %}</button>
+    </form>
+    <p class="login-about">Уже есть аккаунт? <a href="{% url 'accounts:login' %}">Войти</a></p>
+{% endblock %}

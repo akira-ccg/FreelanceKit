@@ -1,20 +1,9 @@
-{% extends 'base.html' %}
+{% extends 'accounts/auth_base.html' %}
 {% load static %}
 {% block title %}Вход — FreelanceKit{% endblock %}
-{% block layout %}login-page{% endblock %}
 {% block scripts %}<script src="{% static 'js/login.js' %}" defer></script>{% endblock %}
-{% block content %}
-<div class="login-layout">
-    <aside class="stationery">
-        <div class="stationery-caption">
-            <h2>Рабочее<br>пространство</h2>
-            <p>Клиенты, договоры и счета</p>
-        </div>
-    </aside>
-    <section class="login-panel" aria-labelledby="login-title">
-        <div class="login-inner">
-            <span class="login-symbol">{% include 'includes/icon.html' with name='lock' %}</span>
-            <h1 id="login-title">Вход в кабинет</h1>
+{% block auth_heading %}Вход в кабинет{% endblock %}
+{% block auth_content %}
             <p class="login-intro">Введите данные своей учётной записи.</p>
             <form method="post" action="{% url 'accounts:login' %}" class="login-form">
                 {% csrf_token %}
@@ -35,7 +24,5 @@
                 <input type="hidden" name="next" value="{{ next }}">
                 <button class="login-submit" type="submit">Войти {% include 'includes/icon.html' with name='arrow' %}</button>
             </form>
-        </div>
-    </section>
-</div>
+            <p class="login-about"><a href="{% url 'accounts:register' %}">Создать аккаунт</a></p>
 {% endblock %}

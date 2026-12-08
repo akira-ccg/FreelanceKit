@@ -103,6 +103,55 @@ class AuthenticationTests(TestCase):
         self.assertContains(response, "Пожалуйста, введите правильные имя пользователя и пароль")
 
 
+class RegistrationTests(TestCase):
+    def setUp(self):
+        self.url = reverse("accounts:register")
+        self.data = {
+            "username": "new-freelancer",
+            "password1": "lantern-Garden-485",
+            "password2": "lantern-Garden-485",
+        }
+
+    def test_guest_can_register_and_sign_back_in(self):
+        self.assertContains(self.client.get(reverse("accounts:login")), f'href="{self.url}"')
+        self.assertContains(self.client.get(self.url), "Регистрация")
+        response = self.client.post(self.url, self.data | {"is_staff": "on", "is_superuser": "on"})
+        self.assertRedirects(response, reverse("dashboard:index"))
+        user = get_user_model().objects.get(username=self.data["username"])
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+        self.client.post(reverse("accounts:logout"))
+        response = self.client.post(reverse("accounts:login"), {
+            "username": user.username, "password": self.data["password1"],
+        })
+        self.assertRedirects(response, reverse("dashboard:index"))
+
+    def test_duplicate_name_and_invalid_passwords_show_field_errors(self):
+        existing = get_user_model().objects.create_user("existing-user")
+        for changes, field in (
+            ({"username": existing.username.upper()}, "username"),
+            ({"password2": "different"}, "password2"),
+            ({"password1": "123", "password2": "123"}, "password2"),
+        ):
+            with self.subTest(field=field, changes=changes):
+                response = self.client.post(self.url, self.data | changes)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(field, response.context["form"].errors)
+        self.assertEqual(get_user_model().objects.count(), 1)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_registration_requires_csrf_and_preserves_signed_in_account(self):
+        browser = Client(enforce_csrf_checks=True)
+        self.assertEqual(browser.post(self.url, self.data).status_code, 403)
+        user = get_user_model().objects.create_user("signed-in")
+        self.client.force_login(user)
+        self.assertRedirects(self.client.post(self.url, self.data), reverse("dashboard:index"))
+        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+
 class ExistingDataMigrationTests(TransactionTestCase):
     """Переход с исходной схемы на исторических моделях, без рабочей БД."""
 

@@ -1,10 +1,37 @@
 from django.contrib import messages
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
-from .forms import FreelancerProfileForm
-from .models import FreelancerProfile
+from .forms import FreelancerProfileForm, RegistrationForm
+from .models import FreelancerProfile, User
+
+
+@sensitive_post_parameters("password1", "password2")
+@never_cache
+@require_http_methods(["GET", "POST"])
+def register(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard:index")
+
+    form = RegistrationForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            with transaction.atomic():
+                user = form.save()
+        except IntegrityError:
+            # Another request may claim the username after form validation.
+            if not User.objects.filter(username=form.cleaned_data["username"]).exists():
+                raise
+            form.add_error("username", "Это имя пользователя уже занято.")
+        else:
+            login(request, user)
+            return redirect("dashboard:index")
+    return render(request, "accounts/register.html", {"form": form})
 
 
 def csrf_failure(request, reason=""):
