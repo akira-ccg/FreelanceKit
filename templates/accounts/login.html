@@ -25,4 +25,5 @@
                 <button class="login-submit" type="submit">Войти {% include 'includes/icon.html' with name='arrow' %}</button>
             </form>
             <p class="login-about"><a href="{% url 'accounts:register' %}">Создать аккаунт</a></p>
+            <p class="login-about"><a href="{% url 'dashboard:landing' %}">О FreelanceKit</a></p>
 {% endblock %}

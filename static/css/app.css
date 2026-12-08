@@ -145,6 +145,31 @@ legend { padding: 0 8px; font-weight: 600; }
 .reveal-password:enabled:hover, .reveal-password[aria-pressed="true"] { background: var(--soft); color: var(--ink); }
 .login-submit { width: 100%; min-height: 48px; margin-top: 6px; font-size: 15px; }
 .login-submit .icon { width: 17px; height: 17px; }
+.login-about { margin: 18px 0 0; color: var(--muted); font-size: 14px; }
+
+.landing-page { max-width: 1120px; }
+.landing-page h2 { margin: 0 0 12px; }
+.landing-page p { color: var(--muted); }
+.landing-hero, .landing-features article, .landing-audience, .landing-questions {
+    border: 1px solid var(--line); border-radius: 14px; background: var(--paper);
+}
+.landing-hero { display: grid; grid-template-columns: 1.3fr 1fr; min-height: 400px; overflow: hidden; }
+.landing-intro { align-self: center; padding: clamp(24px, 5vw, 64px); }
+.landing-intro h1 { font-size: clamp(34px, 5vw, 65px); }
+.landing-intro p { max-width: 34ch; margin-bottom: 24px; font-size: clamp(16px, 1.7vw, 20px); }
+.landing-art { position: relative; }
+.landing-art img {
+    display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: center 57%;
+}
+.landing-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.landing-features article { padding: clamp(20px, 3vw, 32px); }
+.landing-features .icon { display: block; margin-bottom: 16px; }
+.landing-features p, .landing-audience p, .landing-questions p { margin: 0; }
+.landing-audience, .landing-questions { margin-top: 14px; padding: clamp(20px, 4vw, 48px); }
+.landing-audience p, .landing-questions p { max-width: 72ch; }
+.landing-questions article { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.landing-questions h3 { margin: 0 0 8px; font-size: 17px; }
 
 .page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 28px; }
 .page-heading h1 { margin: 0; }
@@ -184,6 +209,9 @@ nav[aria-label^="Страницы"] span { color: var(--muted); }
     .stationery-caption p { max-width: 45%; font-size: 12px; }
     .login-symbol { margin-bottom: 18px; }
     .login-intro { margin-bottom: 24px; }
+    .landing-hero, .landing-features { grid-template-columns: 1fr; }
+    .landing-hero { min-height: 0; }
+    .landing-art { height: clamp(135px, 40vw, 240px); }
     .filters { padding: 14px; }
     .filters p { flex-basis: 100%; }
     dl { display: block; }

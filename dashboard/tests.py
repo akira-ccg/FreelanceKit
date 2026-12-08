@@ -13,6 +13,42 @@ from documents.models import DocumentVersion
 from invoices.models import Invoice, InvoiceItem
 
 
+class LandingTests(TestCase):
+    def test_guest_can_find_the_public_page_and_reach_login_and_registration(self):
+        landing_url = reverse("dashboard:landing")
+        login_url = reverse("accounts:login")
+        self.assertEqual(landing_url, "/about/")
+        login = self.client.get(login_url)
+        self.assertContains(login, f'href="{landing_url}"')
+        self.assertContains(login, '<meta name="robots" content="noindex">', html=True)
+
+        page = self.client.get(landing_url)
+        self.assertContains(page, f'href="{login_url}"')
+        self.assertContains(page, f'href="{reverse("accounts:register")}"')
+        self.assertContains(page, '<meta name="description"')
+        self.assertNotContains(page, "noindex")
+        self.assertEqual(self.client.post(landing_url).status_code, 405)
+
+    def test_signed_in_landing_links_to_workspace_without_displaying_account_details(self):
+        user = get_user_model().objects.create_user("private-workspace-owner")
+        self.client.force_login(user)
+        page = self.client.get(reverse("dashboard:landing"))
+        self.assertContains(page, f'href="{reverse("dashboard:index")}"')
+        self.assertNotContains(page, user.username)
+        self.assertNotContains(page, reverse("accounts:register"))
+
+    def test_current_and_legacy_workspace_urls_require_login(self):
+        self.assertEqual(reverse("dashboard:index"), "/")
+        for path in ("/", "/dashboard/"):
+            with self.subTest(path=path):
+                self.assertRedirects(self.client.get(path), f'{reverse("accounts:login")}?next={path}')
+
+        self.client.force_login(get_user_model().objects.create_user("legacy-user"))
+        workspace = self.client.get("/dashboard/")
+        self.assertTemplateUsed(workspace, "dashboard/dashboard.html")
+        self.assertContains(workspace, '<meta name="robots" content="noindex">', html=True)
+
+
 class DashboardTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("owner")
