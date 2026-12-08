@@ -2,6 +2,7 @@ from django import forms
 from django.db.models import Q
 
 from client.models import Client
+from documents.forms import FinalDocumentForm
 from .models import Contract
 
 
@@ -10,7 +11,8 @@ class ClientChoiceField(forms.ModelChoiceField):
         return f"{obj.name} (в архиве)" if obj.is_archived else obj.name
 
 
-class ContractForm(forms.ModelForm):
+class ContractForm(FinalDocumentForm):
+    duplicate_number_message = "Договор с таким номером уже существует у вас."
     client = ClientChoiceField(
         label="Клиент", queryset=Client.objects.none(),
         error_messages={"invalid_choice": "Выберите своего активного клиента."},
@@ -38,15 +40,6 @@ class ContractForm(forms.ModelForm):
         self.fields["client"].queryset = Client.objects.filter(owner=user).filter(allowed)
         self.fields["start_date"].input_formats = ("%Y-%m-%d", "%d.%m.%Y")
         self.fields["end_date"].input_formats = ("%Y-%m-%d", "%d.%m.%Y")
-
-    def clean_number(self):
-        number = self.cleaned_data["number"]
-        existing = Contract.objects.filter(owner=self.user, number=number)
-        if self.instance.pk:
-            existing = existing.exclude(pk=self.instance.pk)
-        if existing.exists():
-            raise forms.ValidationError("Договор с таким номером уже существует у вас.")
-        return number
 
 
 class ContractFilterForm(forms.Form):

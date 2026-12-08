@@ -1,0 +1,8 @@
+<p><strong>Выпуск окончательный.</strong> Проверьте данные перед выпуском. После выпуска редактирование документа будет недоступно.</p>
+{% with performer_name=request.user.freelancer_profile.name.strip %}
+{% if not performer_name %}
+<p role="alert">Для выпуска файлов укажите имя или наименование исполнителя.
+    <a href="{% url 'accounts:profile_edit' %}">Заполнить профиль исполнителя</a></p>
+{% endif %}
+<button type="submit" name="action" value="issue"{% if not performer_name %} disabled{% endif %}>{{ button_label }}</button>
+{% endwith %}

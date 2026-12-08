@@ -16,10 +16,11 @@ from django.utils import timezone
 from client.models import Client
 from accounts.models import FreelancerProfile
 from contracts.models import Contract
-from contracts.services import delete_draft, update_draft
+from contracts.services import delete_unissued_contract, update_unissued_contract
+from documents.models import DocumentVersion
 from .forms import InvoiceForm, InvoiceItems
 from .models import Invoice, InvoiceItem
-from .services import delete_invoice_draft, issue_invoice, save_invoice_draft, transition_invoice
+from .services import delete_unissued_invoice, issue_invoice, _write_invoice, transition_invoice
 
 
 class InvoiceTests(TestCase):
@@ -38,6 +39,8 @@ class InvoiceTests(TestCase):
         self.contract = self.make_contract()
         self.other_contract = self.make_contract(client=self.second_customer, number="C-2")
         self.foreign_contract = self.make_contract(owner=self.other, client=self.foreign_customer, number="FOREIGN-C")
+        for contract in (self.contract, self.other_contract, self.foreign_contract):
+            DocumentVersion.objects.create(contract=contract, owner=contract.owner, number=1, snapshot={}, template_version="2", request_key=uuid4())
         self.invoice = self.make_invoice(contract=self.contract)
         self.foreign_invoice = self.make_invoice(owner=self.other, client=self.foreign_customer, contract=self.foreign_contract, number="FOREIGN-I")
         self.client.force_login(self.owner)
@@ -50,7 +53,7 @@ class InvoiceTests(TestCase):
 
     def make_invoice(self, with_items=True, **kwargs):
         data = {
-            "owner": self.owner, "client": self.customer, "number": "I-1", "currency": "RUB",
+            "owner": self.owner, "client": self.customer, "contract": self.contract, "status": Invoice.Status.UNISSUED, "number": "I-1", "currency": "RUB",
             "issue_date": date(2026, 10, 1), "due_date": date(2026, 10, 8),
         } | kwargs
         if data.get("status") == "paid":
@@ -71,7 +74,7 @@ class InvoiceTests(TestCase):
                 for item in existing
             ] or [{"description": "Разработка", "quantity": "3.000", "unit_price": "100.10", "position": "0"}]
         data = {
-            "client": self.customer.pk, "contract": self.contract.pk,
+            "action": "issue", "request_key": str(uuid4()), "client": self.customer.pk, "contract": self.contract.pk,
             "number": invoice.number if invoice else "I-NEW", "currency": "RUB",
             "issue_date": "2026-10-01", "due_date": "2026-10-08",
             "items-TOTAL_FORMS": str(len(lines)), "items-INITIAL_FORMS": str(len(existing)),
@@ -122,7 +125,7 @@ class InvoiceTests(TestCase):
                     status = 405 if name == "detail" and method == self.client.post else 404
                     self.assertEqual(method(self.url(name, self.foreign_invoice.pk), self.post_data()).status_code, status)
         self.foreign_invoice.refresh_from_db()
-        self.assertEqual(self.foreign_invoice.status, "draft")
+        self.assertEqual(self.foreign_invoice.status, "unissued")
         response = self.client.get(self.url("list"))
         self.assertNotContains(response, "FOREIGN-I")
         self.assertNotContains(response, "Чужой заказчик")
@@ -132,7 +135,7 @@ class InvoiceTests(TestCase):
         self.assertEqual(self.client.get(self.url("detail", self.invoice.pk)).status_code, 404)
 
     @tag("integration", "idempotency")
-    def test_resubmitting_draft_creation_preserves_the_original_items(self):
+    def test_resubmitting_issue_form_preserves_the_original_items_and_files(self):
         payload = self.post_data(number="Повтор-1")
         url = self.url("create")
         response = self.client.post(url, payload)
@@ -141,7 +144,10 @@ class InvoiceTests(TestCase):
         items = list(invoice.items.values())
         self.assertEqual(len(items), 1)
         repeated = self.client.post(url, payload)
-        self.assertContains(repeated, "Счёт с таким номером уже существует у вас.")
+        self.assertRedirects(repeated, self.url("detail", invoice.pk))
+        self.assertEqual(invoice.document_versions.get().files.count(), 2)
+        duplicate = self.client.post(url, payload | {"request_key": str(uuid4())})
+        self.assertContains(duplicate, "Счёт с таким номером уже существует у вас.")
         self.assertEqual(Invoice.objects.get(owner=self.owner, number="Повтор-1").pk, invoice.pk)
         self.assertEqual(list(invoice.items.values()), items)
 
@@ -151,7 +157,7 @@ class InvoiceTests(TestCase):
         created = Invoice.objects.get(number="I-NEW")
         self.assertRedirects(response, self.url("detail", created.pk))
         self.assertEqual(created.owner_id, self.owner.pk)
-        self.assertEqual(created.status, "draft")
+        self.assertEqual(created.status, "issued")
         self.assertIsNone(created.paid_at)
         self.assertEqual(created.total, Decimal("300.30"))
 
@@ -170,12 +176,19 @@ class InvoiceTests(TestCase):
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.contract_id, self.contract.pk)
 
-    def test_optional_contract_all_currencies_and_archived_client(self):
+    def test_required_issued_contract_all_currencies_and_archived_client(self):
+        incomplete = self.make_contract(number="UNISSUED")
+        for value in ("", incomplete.pk):
+            rejected = self.client.post(self.url("create"), self.post_data(contract=value))
+            self.assertIn("contract", rejected.context["form"].errors)
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                self.make_invoice(number="NO-BASIS", contract=incomplete if value else None)
         for currency in Invoice.Currency.values:
-            response = self.client.post(self.url("create"), self.post_data(contract="", currency=currency, number=f"NO-{currency}"))
-            created = Invoice.objects.get(number=f"NO-{currency}")
+            response = self.client.post(self.url("create"), self.post_data(currency=currency, number=currency))
+            created = Invoice.objects.get(number=currency)
             self.assertRedirects(response, self.url("detail", created.pk))
-            self.assertIsNone(created.contract_id)
+            self.assertEqual(created.contract_id, self.contract.pk)
+            self.assertEqual(created.document_versions.get().snapshot["contract_document_id"], self.contract.document_versions.get().pk)
         self.customer.is_archived = True
         self.customer.save()
         response = self.client.post(self.url("create"), self.post_data())
@@ -229,16 +242,16 @@ class InvoiceTests(TestCase):
         self.assertTrue(formset.is_valid())
         InvoiceItem.objects.create(invoice=self.invoice, description="Добавлена параллельно", quantity=1, unit_price=1)
         with self.assertRaisesMessage(ValidationError, "Состав позиций изменился"):
-            save_invoice_draft(owner=self.owner, pk=self.invoice.pk, data=self.service_data(), items=formset.payload(), expected_item_ids=formset.original_item_ids)
+            _write_invoice(owner=self.owner, pk=self.invoice.pk, data=self.service_data(), items=formset.payload(), expected_item_ids=formset.original_item_ids)
         self.assertEqual(self.invoice.items.count(), 2)
 
     def test_service_rejects_foreign_client_contract_and_changed_link(self):
         items = [{"id": None, "description": "Услуга", "quantity": Decimal("1"), "unit_price": Decimal("1"), "position": 0}]
         for data in (self.service_data(client=self.foreign_customer), self.service_data(contract=self.foreign_contract)):
             with self.assertRaises(Http404):
-                save_invoice_draft(owner=self.owner, data=data, items=items)
+                _write_invoice(owner=self.owner, data=data, items=items)
         with self.assertRaises(ValidationError):
-            save_invoice_draft(owner=self.owner, data=self.service_data(contract=self.other_contract), items=items)
+            _write_invoice(owner=self.owner, data=self.service_data(contract=self.other_contract), items=items)
         self.assertEqual(Invoice.objects.count(), 2)
 
     def test_edit_add_delete_and_order_items_atomically(self):
@@ -253,7 +266,7 @@ class InvoiceTests(TestCase):
         self.assertRedirects(response, self.url("detail", self.invoice.pk))
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.number, "UPDATED")
-        self.assertEqual(self.invoice.status, "draft")
+        self.assertEqual(self.invoice.status, "issued")
         self.assertEqual(self.invoice.owner_id, self.owner.pk)
         self.assertEqual(self.invoice.total, Decimal("10.01"))
         self.assertEqual(list(self.invoice.items.values_list("description", flat=True)), ["Новая строка", "Изменить"])
@@ -321,7 +334,7 @@ class InvoiceTests(TestCase):
                 pk = self.invoice.pk if editing else None
                 ids = list(self.invoice.items.values_list("pk", flat=True)) if editing else []
                 with patch.object(InvoiceItem, "save", fail_second), self.assertRaises(IntegrityError):
-                    save_invoice_draft(owner=self.owner, pk=pk, data=self.service_data(), items=service_items, expected_item_ids=ids)
+                    _write_invoice(owner=self.owner, pk=pk, data=self.service_data(), items=service_items, expected_item_ids=ids)
                 self.assertFalse(Invoice.objects.filter(number="I-SERVICE").exists())
                 self.invoice.refresh_from_db()
                 self.assertEqual(self.invoice.number, "I-1")
@@ -331,13 +344,13 @@ class InvoiceTests(TestCase):
     def test_persistence_error_renders_russian_error_without_partial_save(self):
         with patch.object(InvoiceItem, "save", side_effect=IntegrityError("failure")):
             response = self.client.post(self.url("create"), self.post_data())
-        self.assertContains(response, "Изменения отменены")
+        self.assertContains(response, "Выпуск отменён")
         self.assertFalse(Invoice.objects.filter(number="I-NEW").exists())
 
     def test_numbers_dates_and_currency_constraints(self):
         response = self.client.post(self.url("create"), self.post_data(number="  I-1  "))
         self.assertIn("number", response.context["form"].errors)
-        self.make_invoice(owner=self.other, client=self.foreign_customer, number="I-1")
+        self.make_invoice(owner=self.other, client=self.foreign_customer, contract=self.foreign_contract, number="I-1")
         with self.assertRaises(IntegrityError), transaction.atomic():
             self.make_invoice(number="I-1")
         for params in ({"due_date": "2026-09-30"}, {"currency": "GBP"}, {"issue_date": ""}, {"due_date": "31.02.2026"}):
@@ -353,23 +366,23 @@ class InvoiceTests(TestCase):
                 self.invoice.items.update(**changes)
 
     def test_all_status_pairs_and_payment_timestamp(self):
-        allowed = {("draft", "issued"), ("draft", "cancelled"), ("issued", "paid"), ("issued", "cancelled")}
+        allowed = {("unissued", "issued"), ("unissued", "cancelled"), ("issued", "paid"), ("issued", "cancelled")}
         for source in Invoice.Status.values:
             for target in (*Invoice.Status.values, "unknown"):
                 with self.subTest(source=source, target=target):
-                    previous_paid_at = timezone.now() if source == "paid" else None
-                    Invoice.objects.filter(pk=self.invoice.pk).update(status=source, paid_at=previous_paid_at)
+                    invoice = self.make_invoice(number=f"{source}-{target}", status=source)
+                    previous_paid_at = invoice.paid_at
                     if (source, target) in allowed:
-                        changed = transition_invoice(owner=self.owner, pk=self.invoice.pk, target=target)
+                        changed = transition_invoice(owner=self.owner, pk=invoice.pk, target=target)
                         self.assertEqual(changed.status, target)
                         self.assertEqual(changed.paid_at is not None, target == "paid")
                     else:
                         with self.assertRaises(ValidationError):
-                            transition_invoice(owner=self.owner, pk=self.invoice.pk, target=target)
-                    self.invoice.refresh_from_db()
-                    self.assertEqual(self.invoice.status, target if (source, target) in allowed else source)
+                            transition_invoice(owner=self.owner, pk=invoice.pk, target=target)
+                    invoice.refresh_from_db()
+                    self.assertEqual(invoice.status, target if (source, target) in allowed else source)
                     if (source, target) not in allowed:
-                        self.assertEqual(self.invoice.paid_at, previous_paid_at)
+                        self.assertEqual(invoice.paid_at, previous_paid_at)
 
     @tag("idempotency")
     def test_status_posts_only_payment_is_manual_and_repeat_preserves_timestamp(self):
@@ -395,13 +408,13 @@ class InvoiceTests(TestCase):
         with self.assertRaisesMessage(ValidationError, "хотя бы одну позицию"):
             issue_invoice(owner=self.owner, pk=self.invoice.pk)
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, "draft")
+        self.assertEqual(self.invoice.status, "unissued")
         InvoiceItem.objects.create(invoice=self.invoice, description="Проверить", quantity=1, unit_price=0)
         with patch.object(InvoiceItem, "full_clean", side_effect=ValidationError("Ошибка позиции")):
             with self.assertRaises(ValidationError):
                 issue_invoice(owner=self.owner, pk=self.invoice.pk)
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, "draft")
+        self.assertEqual(self.invoice.status, "unissued")
         self.assertEqual(issue_invoice(owner=self.owner, pk=self.invoice.pk).status, "issued")
 
     def test_non_drafts_cannot_be_edited_or_deleted(self):
@@ -411,12 +424,12 @@ class InvoiceTests(TestCase):
                 for method in (self.client.get, self.client.post):
                     self.assertRedirects(method(self.url(action, self.invoice.pk)), self.url("detail", self.invoice.pk))
             with self.assertRaises(ValidationError):
-                delete_invoice_draft(owner=self.owner, pk=self.invoice.pk)
+                delete_unissued_invoice(owner=self.owner, pk=self.invoice.pk)
             with self.assertRaises(ValidationError):
-                save_invoice_draft(owner=self.owner, pk=self.invoice.pk, data={}, items=[])
+                _write_invoice(owner=self.owner, pk=self.invoice.pk, data={}, items=[])
             self.assertEqual(self.invoice.items.count(), 1)
 
-    def test_delete_draft_confirmation_and_future_protected_versions(self):
+    def test_delete_unissued_invoice_confirmation_and_future_protected_versions(self):
         self.assertContains(self.client.get(self.url("delete", self.invoice.pk)), "Подтвердить удаление")
         with patch.object(Invoice, "delete", side_effect=ProtectedError("protected", [self.invoice])):
             response = self.client.post(self.url("delete", self.invoice.pk), follow=True)
@@ -432,30 +445,29 @@ class InvoiceTests(TestCase):
             with self.assertRaises(ProtectedError):
                 obj.delete()
         with self.assertRaises(ValidationError):
-            delete_draft(owner=self.owner, pk=self.contract.pk)
+            delete_unissued_contract(owner=self.owner, pk=self.contract.pk)
         data = {
             "client": self.second_customer, "number": self.contract.number, "title": self.contract.title,
             "terms": self.contract.terms, "start_date": self.contract.start_date, "end_date": None,
         }
-        with self.assertRaisesMessage(ValidationError, "со связанными счетами"):
-            update_draft(owner=self.owner, pk=self.contract.pk, data=data)
+        with self.assertRaisesMessage(ValidationError, "После выпуска"):
+            update_unissued_contract(owner=self.owner, pk=self.contract.pk, data=data)
         self.contract.refresh_from_db()
         self.assertEqual(self.contract.client_id, self.customer.pk)
-        unlinked = self.make_invoice(contract=None, number="NO-CONTRACT")
-        with self.assertRaises(ProtectedError):
-            unlinked.client.delete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.make_invoice(contract=None, number="NO-CONTRACT")
 
     def test_services_recheck_owner_item_ids_and_link_ownership(self):
         for call in (
             lambda: issue_invoice(owner=self.other, pk=self.invoice.pk),
-            lambda: delete_invoice_draft(owner=self.other, pk=self.invoice.pk),
-            lambda: save_invoice_draft(owner=self.other, pk=self.invoice.pk, data={}, items=[]),
+            lambda: delete_unissued_invoice(owner=self.other, pk=self.invoice.pk),
+            lambda: _write_invoice(owner=self.other, pk=self.invoice.pk, data={}, items=[]),
         ):
             with self.assertRaises(Http404):
                 call()
         line = {"id": self.foreign_invoice.items.get().pk, "description": "Подмена", "quantity": Decimal("1"), "unit_price": Decimal("1"), "position": 0}
         with self.assertRaises(ValidationError):
-            save_invoice_draft(owner=self.owner, pk=self.invoice.pk, data=self.service_data(), items=[line], expected_item_ids=[self.invoice.items.get().pk])
+            _write_invoice(owner=self.owner, pk=self.invoice.pk, data=self.service_data(), items=[line], expected_item_ids=[self.invoice.items.get().pk])
         candidate = Invoice(owner=self.owner, client=self.customer, contract=self.foreign_contract, number="BAD", currency="RUB", issue_date=date(2026, 10, 1), due_date=date(2026, 10, 8))
         with self.assertRaises(ValidationError) as error:
             candidate.full_clean()
@@ -480,7 +492,7 @@ class InvoiceTests(TestCase):
             self.assertEqual(response.context["page_obj"].paginator.count, 0)
         for index in range(25):
             self.make_invoice(number=f"PAGE-{index}", contract=self.contract, status="issued", currency="EUR", due_date=date(2026, 10, 7))
-        params = {"q": "PAGE", "client": self.customer.pk, "contract": self.contract.pk, "status": "issued", "currency": "EUR", "overdue": "on"}
+        params = {"q": "PAGE", "request_key": str(uuid4()), "client": self.customer.pk, "contract": self.contract.pk, "status": "issued", "currency": "EUR", "overdue": "on"}
         with patch("invoices.views.timezone.localdate", return_value=date(2026, 10, 8)):
             first = self.client.get(self.url("list"), params)
             second = self.client.get(self.url("list"), params | {"page": "2"})
@@ -505,13 +517,13 @@ class InvoiceTests(TestCase):
         browser.force_login(self.owner)
         for name in ("create", "edit", "delete", "issue", "pay", "cancel"):
             self.assertEqual(browser.post(self.url(name, self.invoice.pk if name != "create" else None), self.post_data()).status_code, 403)
-        browser.get(self.url("detail", self.invoice.pk))
-        response = browser.post(self.url("issue", self.invoice.pk), {"csrfmiddlewaretoken": browser.cookies["csrftoken"].value, "request_key": str(uuid4())})
-        self.assertEqual(response.status_code, 302)
-        Invoice.objects.filter(pk=self.invoice.pk).update(status="draft")
         self.invoice.items.update(description="<script>alert(1)</script>")
         for name in ("list", "create", "detail", "edit", "delete"):
             response = self.client.get(self.url(name, self.invoice.pk if name not in ("list", "create") else None))
             self.assertTemplateUsed(response, "base.html")
             self.assertNotContains(response, "<script>")
         self.assertContains(self.client.get(self.url("detail", self.invoice.pk)), "&lt;script&gt;")
+        browser.get(self.url("detail", self.invoice.pk))
+        response = browser.post(self.url("issue", self.invoice.pk), {"csrfmiddlewaretoken": browser.cookies["csrftoken"].value, "request_key": str(uuid4())})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.invoice.document_versions.count(), 1)

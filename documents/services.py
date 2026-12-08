@@ -8,8 +8,7 @@ from time import perf_counter
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, transaction
-from django.db.models import Max
+from django.db import DatabaseError, IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -27,12 +26,12 @@ from .storage import ensure_complete, private_root, storage_lock, validate_expor
 logger = logging.getLogger(__name__)
 
 
-def release_version(*, owner, kind, pk, request_key, issue_only=False):
+def release_version(*, owner, kind, request_key, pk=None, save_source=None, source_number=None, issue_only=False):
     started = perf_counter()
     outcome = "failed"
     try:
         with storage_lock():
-            version, result = _release_version(owner=owner, kind=kind, pk=pk, request_key=request_key, issue_only=issue_only)
+            version, result = _release_version(owner, kind, pk, request_key, save_source, source_number, issue_only)
         outcome = result
         return version
     except OSError as error:
@@ -42,7 +41,7 @@ def release_version(*, owner, kind, pk, request_key, issue_only=False):
         observe_release(kind, outcome, perf_counter() - started)
 
 
-def _release_version(*, owner, kind, pk, request_key, issue_only=False):
+def _release_version(owner, kind, pk, request_key, save_source, source_number, issue_only):
     """Synchronous release. The database exposes a version only with both files.
 
     A durable outer transaction owns the commit; cleanup therefore also handles
@@ -60,23 +59,35 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
     final_directory = None
     try:
         with transaction.atomic(durable=True):
-            # Serialize version numbering and status changes for this source.
-            source = get_object_or_404(model.objects.select_for_update().filter(owner=owner), pk=pk)
-            previous = DocumentVersion.objects.filter(owner=owner, request_key=key).first()
+            source = None
+            if pk is not None:
+                source = get_object_or_404(model.objects.select_for_update().filter(owner=owner), pk=pk)
+            previous = DocumentVersion.objects.filter(owner=owner, request_key=key).select_related(kind).first()
             if previous:
-                if getattr(previous, f"{kind}_id") != pk:
+                original = getattr(previous, kind)
+                matches = original is not None and (original.pk == pk if pk is not None else original.number == source_number)
+                if not matches:
                     raise ValidationError("Ключ выпуска уже использован для другого документа.")
                 return ensure_complete(previous), "replayed"
-            if issue_only and source.status != Invoice.Status.DRAFT:
-                raise ValidationError("Этот переход статуса счёта запрещён.")
+            if source is not None:
+                final = source.document_versions.order_by("-number").first()
+                if final:
+                    return ensure_complete(final), "replayed"
+                if issue_only and source.status != model.Status.UNISSUED:
+                    raise ValidationError("Этот переход статуса запрещён.")
+            if save_source is not None:
+                source = save_source()
+            if source is None:
+                raise ValidationError("Не указан документ для выпуска.")
             # Both exports and invoice edits lock a contract before its client.
             if kind == "invoice" and source.contract_id:
                 source.contract = get_object_or_404(Contract.objects.select_for_update().filter(owner=owner, client_id=source.client_id), pk=source.contract_id)
+            if kind == "invoice" and (save_source is not None or source.status not in (Invoice.Status.ISSUED, Invoice.Status.PAID)):
+                if not source.contract_id or not source.contract.document_versions.exists():
+                    raise ValidationError("Для выпуска счёта выберите выпущенный договор этого клиента.")
             source.client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=source.client_id)
             snapshot = prepare_snapshot(source, kind)
-            versions = DocumentVersion.objects.filter(**{kind: source})
-            number = (versions.aggregate(last=Max("number"))["last"] or 0) + 1
-            snapshot["version_number"] = number
+            snapshot["version_number"] = 1
             root = private_root()
             staging = root / ".tmp"
             staging.mkdir(parents=True, exist_ok=True)
@@ -98,7 +109,7 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(directory, destination)
                 final_directory = destination
-                version = DocumentVersion(owner=owner, number=number, snapshot=snapshot, template_version=TEMPLATE_VERSIONS[kind], request_key=key, **{kind: source})
+                version = DocumentVersion(owner=owner, number=1, snapshot=snapshot, template_version=TEMPLATE_VERSIONS[kind], request_key=key, **{kind: source})
                 version.full_clean()
                 version.save()
                 for format_name in ("pdf", "docx"):
@@ -107,8 +118,9 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
                     file = DocumentFile(version=version, format=format_name, private_path=(relative / filename).as_posix(), size=len(data), sha256=hashlib.sha256(data).hexdigest())
                     file.full_clean()
                     file.save()
-                if kind == "invoice" and source.status == Invoice.Status.DRAFT:
-                    Invoice.objects.filter(pk=pk, owner=owner, status=Invoice.Status.DRAFT).update(status=Invoice.Status.ISSUED, updated_at=timezone.now())
+                if source.status == model.Status.UNISSUED:
+                    status = Contract.Status.ACTIVE if kind == "contract" else Invoice.Status.ISSUED
+                    model.objects.filter(pk=source.pk).update(status=status, updated_at=timezone.now())
         return version, "created"
     except BaseException as error:
         if final_directory is not None:
@@ -131,6 +143,11 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
         # WeasyPrint's fatal fetch error intentionally inherits BaseException.
         if error.__class__.__name__ == "FatalURLFetchingError":
             raise ValidationError("Загрузка внешних ресурсов запрещена. Выпуск отменён.") from error
+        if isinstance(error, IntegrityError):
+            constraint = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
+            if constraint in ("contract_owner_number_unique", "invoice_owner_number_unique"):
+                noun = "Договор" if kind == "contract" else "Счёт"
+                raise ValidationError({"number": f"{noun} с таким номером уже существует у вас."}) from error
         if isinstance(error, (DatabaseError, OSError)):
             logger.exception("Document storage failed")
             raise ValidationError("Хранилище временно занято. Выпуск отменён; повторите тот же запрос.") from error

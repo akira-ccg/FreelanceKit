@@ -25,7 +25,7 @@ from pypdf import PdfReader
 from accounts.models import FreelancerProfile
 from client.models import Client
 from contracts.models import Contract
-from contracts.services import delete_draft
+from contracts.services import delete_unissued_contract
 from invoices.models import Invoice, InvoiceItem
 from invoices.services import issue_invoice
 from .models import DocumentFile, DocumentVersion
@@ -52,8 +52,13 @@ class DocumentFixtures:
         self.other = get_user_model().objects.create_user("document-other")
         self.profile = FreelancerProfile.objects.create(user=self.owner, name="Иван Петров", email="ivan@example.com", phone="+7 900 1234567", address="Москва, улица Лесная, 1", document_details="ИНН 123456789012\nСчёт 40817810000000000000")
         self.customer = Client.objects.create(owner=self.owner, name="Мария Соколова", company="Компания Заказчик", email="client@example.com", address="Казань, улица Мира, 3", document_details="ИНН 1234567890\nБИК 044525000")
-        self.contract = Contract.objects.create(owner=self.owner, client=self.customer, number="Д-2026/1", title="Услуги разработки", terms="Срок выполнения — 10 дней.\nОплата после приёмки.", start_date=date(2026, 10, 1))
-        self.invoice = Invoice.objects.create(owner=self.owner, client=self.customer, contract=self.contract, number="С-2026/1", currency="RUB", issue_date=date(2026, 10, 1), due_date=date(2026, 10, 10))
+        self.contract = Contract.objects.create(status="unissued", owner=self.owner, client=self.customer, number="Д-2026/1", title="Услуги разработки", terms="Срок выполнения — 10 дней.\nОплата после приёмки.", start_date=date(2026, 10, 1))
+        self.basis = Contract.objects.create(owner=self.owner, client=self.customer, number="Д-Основание", title="Основание", terms="Условия", start_date=self.contract.start_date)
+        self.basis_version = release_version(owner=self.owner, kind="contract", pk=self.basis.pk, request_key=uuid4())
+        self.versions = DocumentVersion.objects.exclude(pk=self.basis_version.pk)
+        self.new_files = DocumentFile.objects.exclude(version=self.basis_version)
+        self.initial_dirs = set((Path(self.directory.name) / str(self.owner.pk)).iterdir())
+        self.invoice = Invoice.objects.create(status="unissued", owner=self.owner, client=self.customer, contract=self.basis, number="С-2026/1", currency="RUB", issue_date=date(2026, 10, 1), due_date=date(2026, 10, 10))
         for index, price in enumerate(("0.01", "0.03")):
             InvoiceItem.objects.create(invoice=self.invoice, description=f"Работа {index + 1}", quantity=Decimal("0.500"), unit_price=Decimal(price), position=index)
         self.client.force_login(self.owner)
@@ -102,11 +107,11 @@ class DocumentTests(DocumentFixtures, TestCase):
         self.assertEqual(old_version.template_version, "1")
         old_snapshot = json.dumps(old_version.snapshot, sort_keys=True)
         old_files = {file.pk: (file.sha256, checked_file(file).read_bytes()) for file in old_version.files.all()}
-        self.contract.title = "Новая редакция условий"
-        self.contract.save()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Contract.objects.filter(pk=self.contract.pk).update(title="Новая редакция условий")
         current = self.release()
-        self.assertEqual(current.number, 2)
-        self.assertEqual(current.template_version, "2")
+        self.assertEqual(current.pk, old_version.pk)
+        self.assertEqual(current.template_version, "1")
         self.assertEqual(current.snapshot["title"], self.contract.title)
         with patch("documents.services.export_pdf", side_effect=AssertionError("Повтор не должен генерировать файлы")), patch("documents.services.export_docx", side_effect=AssertionError("Повтор не должен генерировать файлы")):
             repeated = self.release(key=key)
@@ -128,15 +133,15 @@ class DocumentTests(DocumentFixtures, TestCase):
                     self.profile.name = name
                     self.profile.save()
                 for namespace, source, button in (
-                    ("contracts", self.contract, "Выпустить PDF/DOCX"),
-                    ("invoices", self.invoice, "Выставить счёт и выпустить PDF/DOCX"),
+                    ("contracts", self.contract, "Выпустить договор и получить PDF/DOCX"),
+                    ("invoices", self.invoice, "Выставить счёт и получить PDF/DOCX"),
                 ):
-                    response = self.client.get(reverse(f"{namespace}:detail", args=[source.pk]))
+                    response = self.client.get(reverse(f"{namespace}:edit", args=[source.pk]))
                     self.assertContains(response, "Для выпуска файлов укажите имя или наименование исполнителя.")
                     self.assertContains(response, f'<a href="{reverse("accounts:profile_edit")}">Заполнить профиль исполнителя</a>', html=True)
-                    self.assertContains(response, f'<button type="submit" disabled>{button}</button>', html=True)
+                    self.assertContains(response, f'<button type="submit" name="action" value="issue" disabled>{button}</button>', html=True)
                 self.assertEqual(FreelancerProfile.objects.filter(user=self.owner).count(), 0 if name is None else 1)
-                self.assertFalse(DocumentVersion.objects.exists())
+                self.assertFalse(self.versions.exists())
 
     def test_fill_profile_then_release_completed_contract_and_download_both_formats(self):
         self.profile.name = ""
@@ -146,7 +151,7 @@ class DocumentTests(DocumentFixtures, TestCase):
         url = reverse("documents:contract_release", args=[self.contract.pk])
         response = self.client.post(url, {"request_key": str(uuid4())}, follow=True)
         self.assertContains(response, "Перед выпуском заполните имя или наименование")
-        self.assertFalse(DocumentVersion.objects.exists())
+        self.assertFalse(self.versions.exists())
         self.client.post(reverse("accounts:profile_edit"), {"name": "Исполнитель для договора", "email": "performer@example.com"})
         card = self.client.get(reverse("contracts:detail", args=[self.contract.pk]))
         self.assertContains(card, '<button type="submit">Выпустить PDF/DOCX</button>', html=True)
@@ -180,7 +185,7 @@ class DocumentTests(DocumentFixtures, TestCase):
         self.profile.name = ""
         self.profile.save()
         card = self.client.get(reverse("contracts:detail", args=[self.contract.pk]))
-        self.assertContains(card, "Заполнить профиль исполнителя")
+        self.assertNotContains(card, "Заполнить профиль исполнителя")
         for file in version.files.all():
             url = reverse("documents:download", args=[file.pk])
             self.assertContains(card, f'href="{url}"')
@@ -228,7 +233,7 @@ class DocumentTests(DocumentFixtures, TestCase):
                     self.assertIn("Реквизиты и подписи сторон", pdf)
         self.contract.refresh_from_db()
         self.invoice.refresh_from_db()
-        self.assertEqual(self.contract.status, "draft")
+        self.assertEqual(self.contract.status, "active")
         self.assertEqual(self.invoice.status, "issued")
 
     def test_snapshot_and_files_remain_unchanged_when_parties_or_source_change(self):
@@ -241,14 +246,14 @@ class DocumentTests(DocumentFixtures, TestCase):
         self.customer.company = "Другая компания"
         self.customer.save()
         self.contract.terms = "Новые условия"
-        self.contract.save()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.contract.save()
         version.refresh_from_db()
         self.assertEqual(json.dumps(version.snapshot, sort_keys=True), snapshot)
         self.assertEqual({name: path.read_bytes() for name, path in self.files(version).items()}, before)
         next_version = self.release()
-        self.assertEqual(next_version.number, 2)
-        self.assertEqual(next_version.snapshot["performer"]["name"], "Новое имя")
-        self.assertEqual(next_version.snapshot["terms"], "Новые условия")
+        self.assertEqual(next_version.pk, version.pk)
+        self.assertEqual(next_version.snapshot, version.snapshot)
 
     @tag("idempotency")
     def test_repeated_request_returns_same_files_even_after_invoice_payment(self):
@@ -256,11 +261,12 @@ class DocumentTests(DocumentFixtures, TestCase):
         version = self.release("invoice", key)
         from invoices.services import transition_invoice
         transition_invoice(owner=self.owner, pk=self.invoice.pk, target="paid")
-        self.invoice.items.update(description="Changed only for test")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.invoice.items.update(description="Changed only for test")
         repeated = self.release("invoice", key)
         self.assertEqual(repeated.pk, version.pk)
-        self.assertEqual(DocumentVersion.objects.count(), 1)
-        self.assertEqual(DocumentFile.objects.count(), 2)
+        self.assertEqual(self.versions.count(), 1)
+        self.assertEqual(self.new_files.count(), 2)
         self.assertEqual(repeated.snapshot["items"][0]["description"], "Работа 1")
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.status, "paid")
@@ -273,8 +279,8 @@ class DocumentTests(DocumentFixtures, TestCase):
         version = release_version(owner=self.owner, kind="contract", pk=source.pk, request_key=uuid4())
         with self.assertRaises(ProtectedError):
             source.delete()
-        with self.assertRaisesMessage(ValidationError, "выпущенные версии"):
-            delete_draft(owner=self.owner, pk=source.pk)
+        with self.assertRaisesMessage(ValidationError, "только невыпущенный"):
+            delete_unissued_contract(owner=self.owner, pk=source.pk)
         version.snapshot = {"changed": True}
         for operation in (version.save, version.delete, lambda: DocumentVersion.objects.filter(pk=version.pk).update(snapshot={}), lambda: DocumentVersion.objects.all().delete(), lambda: DocumentVersion.objects.bulk_update([version], ["snapshot"]), lambda: DocumentVersion.objects.bulk_create([version], None, False, True, ["snapshot"], ["pk"])):
             with self.assertRaises(ValidationError):
@@ -295,11 +301,11 @@ class DocumentTests(DocumentFixtures, TestCase):
                 with self.assertRaisesMessage(ValidationError, "Выпуск отменён"):
                     self.release("invoice", key)
             self.invoice.refresh_from_db()
-            self.assertEqual(self.invoice.status, "draft")
-            self.assertFalse(DocumentVersion.objects.exists())
-            self.assertFalse(DocumentFile.objects.exists())
+            self.assertEqual(self.invoice.status, "unissued")
+            self.assertFalse(self.versions.exists())
+            self.assertFalse(self.new_files.exists())
             self.assertEqual(list((Path(self.directory.name) / ".tmp").iterdir()), [])
-            self.assertFalse((Path(self.directory.name) / str(self.owner.pk)).exists())
+            self.assertEqual(set((Path(self.directory.name) / str(self.owner.pk)).iterdir()), self.initial_dirs)
         version = self.release("invoice", key)
         self.assertEqual(version.number, 1)
 
@@ -312,11 +318,11 @@ class DocumentTests(DocumentFixtures, TestCase):
         with patch.object(DocumentFile, "save", fail_second), self.assertLogs("documents.services", level="ERROR"):
             with self.assertRaises(ValidationError):
                 self.release("invoice")
-        self.assertFalse(DocumentVersion.objects.exists())
-        self.assertFalse(DocumentFile.objects.exists())
-        self.assertEqual(list((Path(self.directory.name) / str(self.owner.pk)).iterdir()), [])
+        self.assertFalse(self.versions.exists())
+        self.assertFalse(self.new_files.exists())
+        self.assertEqual(set((Path(self.directory.name) / str(self.owner.pk)).iterdir()), self.initial_dirs)
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, "draft")
+        self.assertEqual(self.invoice.status, "unissued")
 
     def test_invalid_export_and_unavailable_private_storage_report_failure(self):
         def html_instead_of_docx(snapshot, path):
@@ -328,15 +334,17 @@ class DocumentTests(DocumentFixtures, TestCase):
             with self.assertRaisesMessage(ValidationError, "хранилище недоступно"):
                 self.release("invoice")
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, "draft")
-        self.assertFalse(DocumentVersion.objects.exists())
+        self.assertEqual(self.invoice.status, "unissued")
+        self.assertFalse(self.versions.exists())
 
     def test_archived_client_and_non_ruble_currency_export_with_exact_amounts(self):
         self.customer.is_archived = True
         self.customer.save()
         for currency in ("USD", "EUR"):
-            Invoice.objects.filter(pk=self.invoice.pk).update(currency=currency)
-            version = self.release("invoice")
+            invoice = Invoice.objects.create(owner=self.owner, client=self.customer, contract=self.basis, number=currency,
+                                             currency=currency, issue_date=self.invoice.issue_date, due_date=self.invoice.due_date)
+            InvoiceItem.objects.create(invoice=invoice, description="Услуга", quantity=1, unit_price=Decimal("0.03"))
+            version = release_version(owner=self.owner, kind="invoice", pk=invoice.pk, request_key=uuid4())
             self.assertEqual(version.snapshot["currency"], currency)
             self.assertEqual(version.snapshot["total"], "0.03")
             paths = self.files(version)
@@ -355,12 +363,15 @@ class DocumentTests(DocumentFixtures, TestCase):
         from django.http import Http404
         with self.assertRaises(Http404):
             self.release()
-        Invoice.objects.filter(pk=self.invoice.pk).update(contract=self.contract)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Invoice.objects.filter(pk=self.invoice.pk).update(contract=self.contract)
+        Invoice.objects.filter(pk=self.invoice.pk).update(client=foreign)
         with self.assertRaises(Http404):
             self.release("invoice")
-        self.assertFalse(DocumentVersion.objects.exists())
+        self.assertFalse(self.versions.exists())
         # Restore the deliberately inconsistent row before deferred FKs are checked.
         Contract.objects.filter(pk=self.contract.pk).update(client=self.customer)
+        Invoice.objects.filter(pk=self.invoice.pk).update(client=self.customer)
 
     def test_database_enforces_owner_and_client_relationships(self):
         second_client = Client.objects.create(owner=self.owner, name="Другой заказчик")
@@ -370,7 +381,7 @@ class DocumentTests(DocumentFixtures, TestCase):
             ("contract_client_owner_fk", lambda: contract.update(owner=self.other)),
             ("invoice_client_owner_fk", lambda: invoice.update(owner=self.other)),
             ("invoice_contract_client_fk", lambda: invoice.update(client=second_client)),
-            ("invoice_contract_client_fk", lambda: contract.update(client=second_client)),
+            ("issued_document_read_only", lambda: Contract.objects.filter(pk=self.basis.pk).update(client=second_client)),
         ):
             with self.subTest(constraint=constraint):
                 with self.assertRaises(IntegrityError) as error, transaction.atomic():
@@ -413,7 +424,7 @@ class DocumentTests(DocumentFixtures, TestCase):
         self.assertEqual(self.client.get(reverse("documents:download", args=[file.pk])).status_code, 404)
         with self.assertRaisesMessage(ValidationError, "повреждён"):
             self.release(key=key)
-        self.assertEqual(DocumentVersion.objects.count(), 1)
+        self.assertEqual(self.versions.count(), 1)
         with self.assertRaises(ValidationError):
             private_path("../outside.pdf")
 
@@ -431,13 +442,13 @@ class DocumentTests(DocumentFixtures, TestCase):
             self.client.force_login(self.owner)
             for payload in ({}, {"request_key": "invalid"}):
                 self.client.post(url, payload)
-                self.assertFalse(DocumentVersion.objects.exists())
+                self.assertFalse(self.versions.exists())
         key = uuid4()
         url = reverse("documents:contract_release", args=[self.contract.pk])
         for _ in range(2):
             response = self.client.post(url, {"request_key": str(key), "owner": self.other.pk, "invoice": self.invoice.pk, "number": 999, "snapshot": "fake"}, follow=True)
             self.assertContains(response, "PDF и DOCX готовы")
-        version = DocumentVersion.objects.get()
+        version = self.versions.get()
         self.assertEqual(version.owner, self.owner)
         self.assertEqual(version.number, 1)
         self.assertEqual(version.snapshot["number"], self.contract.number)
@@ -497,7 +508,7 @@ class DocumentTests(DocumentFixtures, TestCase):
         output = StringIO()
         call_command("audit_documents", stdout=output)
         self.assertIn("Счета без выпущенных версий: 1", output.getvalue())
-        self.assertFalse(DocumentVersion.objects.exists())
+        self.assertFalse(self.versions.exists())
         with self.assertRaises(ValidationError):
             issue_invoice(owner=self.owner, pk=self.invoice.pk)
         version = self.release("invoice")
@@ -561,7 +572,7 @@ class ConcurrentReleaseTests(DocumentFixtures, TransactionTestCase):
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.status, "issued")
         version = self.release("invoice", key)
-        self.assertEqual(DocumentVersion.objects.count(), 1)
+        self.assertEqual(self.versions.count(), 1)
         self.assertEqual(set(self.files(version)), {"pdf", "docx"})
 
     def test_commit_failure_rolls_back_issued_and_cleans_moved_files(self):
@@ -569,10 +580,10 @@ class ConcurrentReleaseTests(DocumentFixtures, TransactionTestCase):
             with self.assertRaises(ValidationError):
                 self.release("invoice")
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, "draft")
-        self.assertFalse(DocumentVersion.objects.exists())
-        self.assertFalse(DocumentFile.objects.exists())
-        self.assertEqual(list((Path(self.directory.name) / str(self.owner.pk)).iterdir()), [])
+        self.assertEqual(self.invoice.status, "unissued")
+        self.assertFalse(self.versions.exists())
+        self.assertFalse(self.new_files.exists())
+        self.assertEqual(set((Path(self.directory.name) / str(self.owner.pk)).iterdir()), self.initial_dirs)
 
     def _worker(self, key):
         close_old_connections()
@@ -583,16 +594,51 @@ class ConcurrentReleaseTests(DocumentFixtures, TransactionTestCase):
             close_old_connections()
 
     @tag("idempotency")
-    def test_parallel_requests_have_sequential_versions_and_idempotent_key(self):
-        for keys, expected in (([uuid4(), uuid4()], [1, 2]), ([uuid4()]*2, [3, 3])):
+    def test_parallel_requests_return_one_final_document_for_all_keys(self):
+        for keys in ([uuid4(), uuid4()], [uuid4()] * 2):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 actual = list(pool.map(self._worker, keys))
-            self.assertEqual(sorted(actual), expected)
-        self.assertEqual(DocumentVersion.objects.count(), 3)
-        self.assertEqual(DocumentFile.objects.count(), 6)
+            self.assertEqual(actual, [1, 1])
+        self.assertEqual(self.versions.count(), 1)
+        self.assertEqual(self.new_files.count(), 2)
 
 
 class DocumentMigrationTests(TransactionTestCase):
+    def test_existing_drafts_and_historical_versions_survive_final_issue_migration(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        old = [("documents", "0002_version_owner_keys"), ("contracts", "0002_ownership_keys"), ("invoices", "0002_ownership_keys")]
+        try:
+            executor.migrate(old)
+            apps = executor.loader.project_state(old).apps
+            owner = apps.get_model("accounts", "User").objects.create(username="history-owner")
+            client = apps.get_model("client", "Client").objects.create(owner_id=owner.pk, name="Заказчик")
+            contracts = apps.get_model("contracts", "Contract").objects
+            version_model = apps.get_model("documents", "DocumentVersion")
+            data = dict(owner_id=owner.pk, client_id=client.pk, start_date=date(2026, 10, 1), status="draft")
+            waiting = contracts.create(number="Open", **data)
+            released = contracts.create(number="Closed", **data)
+            historical = [
+                version_model.objects.create(owner_id=owner.pk, contract_id=released.pk, number=n,
+                                             snapshot={"number": "Closed", "edition": n}, template_version="1",
+                                             request_key=uuid4()) for n in (1, 2)
+            ]
+            invoice = apps.get_model("invoices", "Invoice").objects.create(
+                owner_id=owner.pk, client_id=client.pk, number="Legacy", currency="RUB", status="draft",
+                issue_date=date(2026, 10, 1), due_date=date(2026, 10, 2),
+            )
+            MigrationExecutor(connection).migrate(latest)
+            self.assertEqual(Contract.objects.get(pk=waiting.pk).status, "unissued")
+            self.assertEqual(Contract.objects.get(pk=released.pk).status, "active")
+            self.assertEqual(Invoice.objects.get(pk=invoice.pk).status, "unissued")
+            self.assertIsNone(Invoice.objects.get(pk=invoice.pk).contract_id)
+            self.assertEqual(list(DocumentVersion.objects.filter(contract_id=released.pk).order_by("number")
+                                  .values_list("pk", "snapshot")), [(v.pk, v.snapshot) for v in historical])
+            with self.assertRaises(IntegrityError), transaction.atomic():
+                Contract.objects.filter(pk=released.pk).update(title="Исправление")
+        finally:
+            MigrationExecutor(connection).migrate(latest)
+
     def test_existing_issued_and_paid_invoices_are_preserved_without_fake_versions(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()

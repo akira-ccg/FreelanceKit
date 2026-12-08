@@ -7,7 +7,7 @@ from client.models import Client
 
 class Contract(models.Model):
     class Status(models.TextChoices):
-        DRAFT = "draft", "Черновик"
+        UNISSUED = "unissued", "Ожидает выпуска"
         ACTIVE = "active", "Активный"
         COMPLETED = "completed", "Завершённый"
         CANCELLED = "cancelled", "Отменённый"
@@ -24,7 +24,7 @@ class Contract(models.Model):
     terms = models.TextField("Условия")
     start_date = models.DateField("Дата начала")
     end_date = models.DateField("Дата окончания", blank=True, null=True)
-    status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.DRAFT)
+    status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.ACTIVE)
     created_at = models.DateTimeField("Создан", auto_now_add=True)
     updated_at = models.DateTimeField("Изменён", auto_now=True)
 
@@ -45,7 +45,7 @@ class Contract(models.Model):
                 violation_error_message="Дата окончания не может быть раньше даты начала.",
             ),
             models.CheckConstraint(
-                condition=models.Q(status__in=["draft", "active", "completed", "cancelled"]),
+                condition=models.Q(status__in=["unissued", "active", "completed", "cancelled"]),
                 name="contract_status_valid",
             ),
         ]

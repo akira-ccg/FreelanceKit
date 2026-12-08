@@ -36,6 +36,12 @@ def prepare_snapshot(source, kind):
         for index, item in enumerate(items, 1):
             item.full_clean()
             lines.append({"index": index, "position": item.position, "description": item.description, "quantity": format(item.quantity, ".3f"), "unit_price": format(item.unit_price, ".2f"), "amount": format(item.amount, ".2f")})
-        snapshot.update(issue_date=source.issue_date.isoformat(), due_date=source.due_date.isoformat(), contract_number=source.contract.number if source.contract_id else "", currency=source.currency, items=lines, total=format(source.total, ".2f"))
+        basis = source.contract.document_versions.order_by("-number").first() if source.contract_id else None
+        snapshot.update(
+            issue_date=source.issue_date.isoformat(), due_date=source.due_date.isoformat(),
+            contract_number=basis.snapshot.get("number", source.contract.number) if basis else (source.contract.number if source.contract_id else ""),
+            contract_document_id=basis.pk if basis else None,
+            currency=source.currency, items=lines, total=format(source.total, ".2f"),
+        )
     # No floats or date objects: JSON preserves the exact decimal strings and ISO dates.
     return snapshot

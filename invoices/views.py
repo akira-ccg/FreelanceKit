@@ -4,16 +4,17 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import IntegrityError
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 from documents.forms import ReleaseForm
+from contracts.models import Contract
 
 from .forms import InvoiceFilterForm, InvoiceForm, InvoiceItems
 from .models import Invoice
-from .services import allowed_transitions, delete_invoice_draft, save_invoice_draft, transition_invoice
+from .services import allowed_transitions, delete_unissued_invoice, issue_invoice_with_items, transition_invoice
 
 
 def _own_invoice(request, pk):
@@ -54,13 +55,14 @@ def invoice_detail(request, pk):
     invoice = _own_invoice(request, pk)
     return render(request, "invoices/invoice_detail.html", {
         "invoice": invoice, "transitions": allowed_transitions(invoice),
+        "contract_document": invoice.contract.document_versions.filter(owner=request.user).prefetch_related("files").first() if invoice.contract_id else None,
         "release_form": ReleaseForm(),
         "versions_page": Paginator(invoice.document_versions.filter(owner=request.user).prefetch_related("files"), 20).get_page(request.GET.get("versions_page")),
         "legacy_without_documents": invoice.status in (Invoice.Status.ISSUED, Invoice.Status.PAID) and not invoice.document_versions.exists(),
     })
 
 
-def _draft_form(request, invoice):
+def _issue_form(request, invoice):
     is_post = request.method == "POST"
     data = request.POST.copy() if is_post else None
     add_row = is_post and data.get("action") == "add_row"
@@ -80,56 +82,53 @@ def _draft_form(request, invoice):
         valid_items = formset.is_valid()
         if valid_invoice and valid_items:
             try:
-                saved = save_invoice_draft(
-                    owner=request.user, pk=invoice.pk, data=form.cleaned_data,
-                    items=formset.payload(), expected_item_ids=formset.original_item_ids,
-                )
+                version = issue_invoice_with_items(owner=request.user, pk=invoice.pk, data=form.cleaned_data,
+                                                   items=formset.payload(), expected_item_ids=formset.original_item_ids)
             except ValidationError as error:
                 form.add_error(None, error)
-            except IntegrityError:
-                duplicates = Invoice.objects.filter(owner=request.user, number=form.cleaned_data.get("number"))
-                if invoice.pk:
-                    duplicates = duplicates.exclude(pk=invoice.pk)
-                if duplicates.exists():
-                    form.add_error("number", "Счёт с таким номером уже существует у вас.")
-                else:
-                    form.add_error(None, "Не удалось сохранить счёт и позиции. Изменения отменены; обновите страницу и повторите действие.")
             else:
-                messages.success(request, "Черновик счёта сохранён.")
-                return redirect("invoices:detail", pk=saved.pk)
+                messages.success(request, "Счёт выставлен. PDF и DOCX готовы.")
+                return redirect("invoices:detail", pk=version.invoice_id)
     return render(request, "invoices/invoice_form.html", {"form": form, "formset": formset, "invoice": invoice})
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def invoice_create(request):
-    return _draft_form(request, Invoice(owner=request.user))
+    invoice = Invoice(owner=request.user)
+    if request.method == "GET" and "contract" in request.GET:
+        value = request.GET["contract"]
+        if not value.isascii() or not value.isdigit() or len(value) > 19:
+            raise Http404
+        contract = get_object_or_404(Contract.objects.filter(owner=request.user, document_versions__isnull=False).distinct(), pk=int(value))
+        invoice.client_id, invoice.contract = contract.client_id, contract
+    return _issue_form(request, invoice)
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def invoice_edit(request, pk):
     invoice = _own_invoice(request, pk)
-    if invoice.status != Invoice.Status.DRAFT:
-        messages.error(request, "Редактировать можно только черновик счёта.")
+    if invoice.status != Invoice.Status.UNISSUED or invoice.document_versions.exists():
+        messages.error(request, "После выпуска редактирование счёта недоступно.")
         return redirect("invoices:detail", pk=pk)
-    return _draft_form(request, invoice)
+    return _issue_form(request, invoice)
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def invoice_delete(request, pk):
     invoice = _own_invoice(request, pk)
-    if invoice.status != Invoice.Status.DRAFT:
-        messages.error(request, "Удалить можно только черновик счёта.")
+    if invoice.status != Invoice.Status.UNISSUED or invoice.document_versions.exists():
+        messages.error(request, "Удалить можно только невыпущенный счёт.")
         return redirect("invoices:detail", pk=pk)
     if request.method == "POST":
         try:
-            delete_invoice_draft(owner=request.user, pk=pk)
+            delete_unissued_invoice(owner=request.user, pk=pk)
         except ValidationError as error:
             messages.error(request, " ".join(error.messages))
             return redirect("invoices:detail", pk=pk)
-        messages.success(request, "Черновик счёта удалён.")
+        messages.success(request, "Невыпущенный счёт удалён.")
         return redirect("invoices:list")
     return render(request, "invoices/invoice_confirm_delete.html", {"invoice": invoice})
 

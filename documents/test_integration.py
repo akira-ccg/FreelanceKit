@@ -3,12 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connections
+from django.db import IntegrityError, connections, transaction
 from django.test import Client as HttpClient, TestCase, TransactionTestCase, tag
 from django.urls import reverse
 
@@ -23,6 +24,40 @@ from .tests import DocumentFixtures
 
 @tag("integration")
 class DocumentWorkflowTests(DocumentFixtures, TestCase):
+    def test_create_and_issue_are_atomic_and_issued_content_is_final(self):
+        create = reverse("contracts:create")
+        data = {"action": "issue", "request_key": str(uuid4()), "client": self.customer.pk,
+                "number": "Final-1", "title": "Условия", "terms": "Текст", "start_date": "2026-12-08"}
+        self.assertContains(self.client.get(create), "После выпуска редактирование документа будет недоступно")
+        self.assertContains(self.client.post(create, data | {"action": "save"}), "нажмите кнопку выпуска")
+        with patch("documents.services.export_docx", side_effect=OSError("test")), self.assertLogs("documents.services", level="ERROR"):
+            self.assertContains(self.client.post(create, data), "Выпуск отменён")
+        self.assertFalse(Contract.objects.filter(number="Final-1").exists())
+        self.assertFalse(self.versions.exists())
+        self.assertEqual(set((Path(self.directory.name) / str(self.owner.pk)).iterdir()), self.initial_dirs)
+        first = self.client.post(create, data)
+        doc = self.versions.get()
+        self.assertRedirects(first, reverse("contracts:detail", args=[doc.contract_id]))
+        self.assertRedirects(self.client.post(create, data), first.url)
+        self.assertContains(self.client.post(create, data | {"number": "Other-1"}), "другого документа")
+        self.assertFalse(Contract.objects.filter(number="Other-1").exists())
+        self.assertEqual(doc.files.count(), 2)
+
+    def test_invoice_items_and_link_are_locked_and_payment_is_still_available(self):
+        self.release("invoice")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.invoice.items.update(quantity=2)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.invoice.items.all().delete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.invoice.items.create(description="После выпуска", quantity=1, unit_price=1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Invoice.objects.filter(pk=self.invoice.pk).update(contract=None)
+        self.assertRedirects(self.client.post(reverse("invoices:pay", args=[self.invoice.pk])),
+                             reverse("invoices:detail", args=[self.invoice.pk]))
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, Invoice.Status.PAID)
+
     def test_release_metrics_distinguish_new_replayed_and_failed_attempts(self):
         def attempts(outcome):
             return registry.get_sample_value("freelancekit_document_releases_total", {
@@ -70,11 +105,11 @@ class DocumentWorkflowTests(DocumentFixtures, TestCase):
         payload = {"request_key": str(uuid4())}
         release = reverse("documents:contract_release", args=[self.contract.pk])
         self.assertRedirects(self.client.post(release, payload), reverse("contracts:detail", args=[self.contract.pk]))
-        first = DocumentVersion.objects.get()
+        first = self.versions.get()
         conflict = self.client.post(reverse("invoices:issue", args=[self.invoice.pk]), payload, follow=True)
         self.assertContains(conflict, "другого документа")
         self.invoice.refresh_from_db()
-        self.assertEqual(self.invoice.status, Invoice.Status.DRAFT)
+        self.assertEqual(self.invoice.status, Invoice.Status.UNISSUED)
 
         self.client.force_login(self.other)
         self.assertEqual(self.client.post(release, payload).status_code, 404)
@@ -82,7 +117,7 @@ class DocumentWorkflowTests(DocumentFixtures, TestCase):
             url = reverse("documents:download", args=[file.pk])
             self.assertEqual(self.client.get(url).status_code, 404)
             self.assertEqual(self.client.head(url).status_code, 404)
-        self.assertEqual(DocumentVersion.objects.count(), 1)
+        self.assertEqual(self.versions.count(), 1)
 
         FreelancerProfile.objects.create(user=self.other, name="Второй исполнитель")
         customer = Client.objects.create(owner=self.other, name="Второй заказчик", email="other@example.test")
@@ -101,7 +136,7 @@ class DocumentWorkflowTests(DocumentFixtures, TestCase):
         first = self.release()
         call_command("audit_documents", strict=True, stdout=StringIO())
         second = DocumentVersion.objects.create(
-            contract=self.contract, owner=self.owner, request_key=uuid4(), number=2,
+            invoice=self.invoice, owner=self.owner, request_key=uuid4(), number=1,
             snapshot=first.snapshot, template_version=first.template_version,
         )
         # A legacy record can have the correct checksum for an unreadable document.
@@ -126,6 +161,34 @@ class DocumentWorkflowTests(DocumentFixtures, TestCase):
 
 @tag("integration", "idempotency")
 class ConcurrentInvoiceRequestsTests(DocumentFixtures, TransactionTestCase):
+    def test_simultaneous_new_invoice_submissions_create_one_complete_invoice(self):
+        browsers = [HttpClient(), HttpClient()]
+        for browser in browsers:
+            browser.force_login(self.owner)
+        payload = {
+            "action": "issue", "request_key": str(uuid4()), "client": self.customer.pk, "contract": self.basis.pk,
+            "number": "Concurrent-new", "currency": "RUB", "issue_date": "2026-12-08", "due_date": "2026-12-10",
+            "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0", "items-0-description": "Услуга",
+            "items-0-quantity": "1", "items-0-unit_price": "10",
+        }
+        start = Barrier(2, timeout=10)
+
+        def submit(browser):
+            try:
+                start.wait()
+                return browser.post(reverse("invoices:create"), payload)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(submit, browsers))
+        invoice = Invoice.objects.get(owner=self.owner, number="Concurrent-new")
+        for response in responses:
+            self.assertRedirects(response, reverse("invoices:detail", args=[invoice.pk]), fetch_redirect_response=False)
+        self.assertEqual(invoice.status, Invoice.Status.ISSUED)
+        self.assertEqual(invoice.items.count(), 1)
+        self.assertEqual(invoice.document_versions.get().files.count(), 2)
+
     def test_simultaneous_issue_and_release_create_one_invoice_version(self):
         requests = []
         key = str(uuid4())

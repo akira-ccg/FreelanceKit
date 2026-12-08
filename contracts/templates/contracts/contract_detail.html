@@ -12,15 +12,6 @@
     <dt>Создан</dt><dd>{{ contract.created_at|date:"d.m.Y H:i" }}</dd>
     <dt>Изменён</dt><dd>{{ contract.updated_at|date:"d.m.Y H:i" }}</dd>
 </dl>
-{% if contract.status == "draft" %}
-<p><a href="{% url 'contracts:edit' contract.pk %}">Редактировать черновик</a></p>
-<p><a href="{% url 'contracts:delete' contract.pk %}">Удалить черновик</a></p>
-{% endif %}
-{% if "active" in transitions %}
-<form method="post" action="{% url 'contracts:activate' contract.pk %}">
-    {% csrf_token %}<button type="submit">Активировать</button>
-</form>
-{% endif %}
 {% if "completed" in transitions %}
 <form method="post" action="{% url 'contracts:complete' contract.pk %}">
     {% csrf_token %}<button type="submit">Завершить</button>
@@ -35,6 +26,7 @@
 {% url 'documents:contract_release' contract.pk as release_url %}
 {% include "documents/includes/versions.html" %}
 <h2>Счета по договору</h2>
+{% if versions_page.paginator.count and not contract.client.is_archived %}<p><a href="{% url 'invoices:create' %}?contract={{ contract.pk }}">Выставить счёт по этому договору</a></p>{% endif %}
 {% include "invoices/includes/invoice_table.html" with invoices=invoices_page %}
 {% if invoices_page.has_other_pages %}
 <nav aria-label="Страницы счетов договора">

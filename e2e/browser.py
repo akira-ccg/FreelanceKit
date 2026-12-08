@@ -93,8 +93,18 @@ class BrowserWorkflowTests(StaticLiveServerTestCase):
         self.fill("password", self.password)
         self.browser.find_element(By.CSS_SELECTOR, "main button[type=submit]").click()
         self.wait.until(EC.url_to_be(self.url("dashboard:index")))
-        self.browser.get(self.url("invoices:create"))
+        self.browser.get(self.url("contracts:create"))
         Select(self.browser.find_element(By.NAME, "client")).select_by_visible_text(customer.name)
+        self.fill("number", "E2E-D-25")
+        self.fill("title", "Оформление каталога")
+        self.fill("terms", "Подготовить макет каталога")
+        self.browser.execute_script("arguments[0].value = arguments[1]", self.browser.find_element(By.NAME, "start_date"), date.today().isoformat())
+        self.assertIn("Выпуск окончательный", self.browser.find_element(By.TAG_NAME, "main").text)
+        self.browser.find_element(By.CSS_SELECTOR, "button[value=issue]").click()
+        self.wait.until(EC.element_to_be_clickable((By.LINK_TEXT, "Выставить счёт по этому договору"))).click()
+        self.wait.until(EC.url_contains(reverse("invoices:create")))
+        self.assertEqual(Select(self.browser.find_element(By.NAME, "client")).first_selected_option.text, customer.name)
+        self.assertIn("E2E-D-25", Select(self.browser.find_element(By.NAME, "contract")).first_selected_option.text)
         self.fill("number", "E2E-25")
         Select(self.browser.find_element(By.NAME, "currency")).select_by_value("EUR")
         today = date.today()
@@ -107,9 +117,9 @@ class BrowserWorkflowTests(StaticLiveServerTestCase):
         self.fill("items-0-description", "Макет каталога")
         self.fill("items-0-quantity", "1.250")
         self.fill("items-0-unit_price", "80.40")
-        self.browser.find_element(By.CSS_SELECTOR, "button[value=save]").click()
+        self.assertIn("Выпуск окончательный", self.browser.find_element(By.TAG_NAME, "main").text)
+        self.browser.find_element(By.CSS_SELECTOR, "button[value=issue]").click()
         self.wait.until(EC.text_to_be_present_in_element((By.TAG_NAME, "h1"), "E2E-25"))
-        self.browser.find_element(By.CSS_SELECTOR, ".versions form button").click()
         self.wait.until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, ".page-heading .status"), "Выставлен"))
 
         with self.download("pdf").open("rb") as stream:
@@ -118,7 +128,7 @@ class BrowserWorkflowTests(StaticLiveServerTestCase):
         with self.download("docx").open("rb") as stream:
             word = Document(stream)
         paragraphs = " ".join(paragraph.text for paragraph in word.paragraphs)
-        for value in ("E2E-25", "Студия Ирины", customer.name, due.isoformat(), "Итого: 100.50 EUR"):
+        for value in ("E2E-25", "E2E-D-25", "Студия Ирины", customer.name, due.isoformat(), "Итого: 100.50 EUR"):
             with self.subTest(value=value):
                 self.assertIn("".join(value.split()), pdf_text)
                 self.assertIn(value, paragraphs)

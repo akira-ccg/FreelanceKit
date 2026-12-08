@@ -1,24 +1,29 @@
 from datetime import date
 from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
-from django.test import Client as HttpClient, TestCase, tag
+from django.test import Client as HttpClient, TestCase, override_settings, tag
 from django.urls import reverse
 
+from accounts.models import FreelancerProfile
 from client.models import Client
 from .forms import ContractForm
 from .models import Contract
-from .services import delete_draft, transition_contract, update_draft
+from .services import delete_unissued_contract, transition_contract, update_unissued_contract
 
 
 class ContractTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("contract-owner")
         self.other = get_user_model().objects.create_user("other-contract-owner")
+        self.enterContext(override_settings(PRIVATE_DOCUMENT_ROOT=self.enterContext(TemporaryDirectory())))
+        FreelancerProfile.objects.create(user=self.owner, name="Исполнитель")
         self.customer = Client.objects.create(owner=self.owner, name="Заказчик", email="own@example.com")
         self.archived = Client.objects.create(owner=self.owner, name="Архивный заказчик", email="archive@example.com", is_archived=True)
         self.foreign_customer = Client.objects.create(owner=self.other, name="Чужой заказчик", email="foreign@example.com")
@@ -28,14 +33,14 @@ class ContractTests(TestCase):
 
     def make_contract(self, **kwargs):
         defaults = {
-            "owner": self.owner, "client": self.customer, "number": "D-001", "title": "Разработка сайта",
+            "owner": self.owner, "client": self.customer, "status": Contract.Status.UNISSUED, "number": "D-001", "title": "Разработка сайта",
             "terms": "Условия договора", "start_date": date(2026, 10, 8),
         }
         return Contract.objects.create(**(defaults | kwargs))
 
     def data(self, **kwargs):
         defaults = {
-            "client": self.customer.pk, "number": "D-002", "title": "Новый договор",
+            "action": "issue", "request_key": str(uuid4()), "client": self.customer.pk, "number": "D-002", "title": "Новый договор",
             "terms": "Текст условий", "start_date": "2026-10-08", "end_date": "",
         }
         return defaults | kwargs
@@ -52,7 +57,7 @@ class ContractTests(TestCase):
                 with self.subTest(route=name, method=method.__name__):
                     self.assertRedirects(method(url), reverse("accounts:login") + "?next=" + url)
         self.contract.refresh_from_db()
-        self.assertEqual(self.contract.status, Contract.Status.DRAFT)
+        self.assertEqual(self.contract.status, Contract.Status.UNISSUED)
         self.assertEqual(Contract.objects.count(), 2)
 
     @tag("permissions")
@@ -64,7 +69,7 @@ class ContractTests(TestCase):
                     expected = 405 if name == "detail" and method == self.client.post else 404
                     self.assertEqual(method(self.url(name, self.foreign_contract.pk), self.data()).status_code, expected)
         self.foreign_contract.refresh_from_db()
-        self.assertEqual(self.foreign_contract.status, Contract.Status.DRAFT)
+        self.assertEqual(self.foreign_contract.status, Contract.Status.UNISSUED)
         self.assertEqual(self.foreign_contract.title, "Чужой договор")
         response = self.client.get(self.url("list"))
         self.assertNotContains(response, "Чужой договор")
@@ -79,7 +84,8 @@ class ContractTests(TestCase):
         self.assertRedirects(response, self.url("detail", created.pk))
         self.assertEqual(created.owner_id, self.owner.pk)
         self.assertEqual(created.client_id, self.customer.pk)
-        self.assertEqual(created.status, Contract.Status.DRAFT)
+        self.assertEqual(created.status, Contract.Status.ACTIVE)
+        self.assertEqual(created.document_versions.get().files.count(), 2)
         self.assertIsNone(created.end_date)
         self.assertIsNotNone(created.created_at)
         self.assertIsNotNone(created.updated_at)
@@ -94,19 +100,19 @@ class ContractTests(TestCase):
                 self.assertIn("client", response.context["form"].errors)
         self.assertEqual(Contract.objects.count(), 2)
 
-    def test_edit_draft_and_reject_client_owner_status_injection(self):
+    def test_complete_unissued_contract_and_reject_later_edits(self):
         old_created_at, old_updated_at = self.contract.created_at, self.contract.updated_at
         response = self.client.post(self.url("edit", self.contract.pk), self.data(owner=self.other.pk, status="completed"))
         self.assertRedirects(response, self.url("detail", self.contract.pk))
         self.contract.refresh_from_db()
         self.assertEqual(self.contract.owner_id, self.owner.pk)
-        self.assertEqual(self.contract.status, Contract.Status.DRAFT)
+        self.assertEqual(self.contract.status, Contract.Status.ACTIVE)
         self.assertEqual(self.contract.title, "Новый договор")
         self.assertEqual(self.contract.created_at, old_created_at)
         self.assertGreater(self.contract.updated_at, old_updated_at)
         for customer in (self.foreign_customer, self.archived):
             response = self.client.post(self.url("edit", self.contract.pk), self.data(client=customer.pk))
-            self.assertIn("client", response.context["form"].errors)
+            self.assertRedirects(response, self.url("detail", self.contract.pk))
         self.contract.refresh_from_db()
         self.assertEqual(self.contract.client_id, self.customer.pk)
 
@@ -173,8 +179,8 @@ class ContractTests(TestCase):
     def test_delete_service_rejects_non_drafts(self):
         for status in ("active", "completed", "cancelled"):
             Contract.objects.filter(pk=self.contract.pk).update(status=status)
-            with self.assertRaisesMessage(ValidationError, "Удалить можно только черновик"):
-                delete_draft(owner=self.owner, pk=self.contract.pk)
+            with self.assertRaisesMessage(ValidationError, "Удалить можно только невыпущенный"):
+                delete_unissued_contract(owner=self.owner, pk=self.contract.pk)
             self.assertTrue(Contract.objects.filter(pk=self.contract.pk, status=status).exists())
 
     def test_dates_validation_and_boundaries(self):
@@ -204,19 +210,19 @@ class ContractTests(TestCase):
         self.assertIsNone(self.contract.end_date)
 
     def test_all_status_pairs_in_service(self):
-        allowed = {("draft", "active"), ("draft", "cancelled"), ("active", "completed"), ("active", "cancelled")}
+        allowed = {("unissued", "active"), ("unissued", "cancelled"), ("active", "completed"), ("active", "cancelled")}
         for source in Contract.Status.values:
             for target in (*Contract.Status.values, "unknown"):
                 with self.subTest(source=source, target=target):
-                    Contract.objects.filter(pk=self.contract.pk).update(status=source)
+                    contract = self.make_contract(number=f"{source}-{target}", status=source)
                     if (source, target) in allowed:
-                        result = transition_contract(owner=self.owner, pk=self.contract.pk, target=target)
+                        result = transition_contract(owner=self.owner, pk=contract.pk, target=target)
                         self.assertEqual(result.status, target)
                     else:
                         with self.assertRaisesMessage(ValidationError, "Этот переход статуса запрещён"):
-                            transition_contract(owner=self.owner, pk=self.contract.pk, target=target)
-                    self.contract.refresh_from_db()
-                    self.assertEqual(self.contract.status, target if (source, target) in allowed else source)
+                            transition_contract(owner=self.owner, pk=contract.pk, target=target)
+                    contract.refresh_from_db()
+                    self.assertEqual(contract.status, target if (source, target) in allowed else source)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Contract.objects.filter(pk=self.contract.pk).update(status="unknown")
 
@@ -231,7 +237,8 @@ class ContractTests(TestCase):
         self.contract.refresh_from_db()
         self.assertEqual(self.contract.status, Contract.Status.ACTIVE)
         response = self.client.post(self.url("activate", self.contract.pk), follow=True)
-        self.assertContains(response, "Этот переход статуса запрещён")
+        self.assertEqual(self.contract.document_versions.count(), 1)
+        self.assertContains(response, "Выпуск окончательный")
         self.client.post(self.url("complete", self.contract.pk))
         response = self.client.post(self.url("cancel", self.contract.pk), follow=True)
         self.assertContains(response, "Этот переход статуса запрещён")
@@ -241,8 +248,8 @@ class ContractTests(TestCase):
     def test_service_owner_check_and_model_client_validation(self):
         for action in (
             lambda: transition_contract(owner=self.other, pk=self.contract.pk, target="active"),
-            lambda: delete_draft(owner=self.other, pk=self.contract.pk),
-            lambda: update_draft(owner=self.other, pk=self.contract.pk, data={}),
+            lambda: delete_unissued_contract(owner=self.other, pk=self.contract.pk),
+            lambda: update_unissued_contract(owner=self.other, pk=self.contract.pk, data={}),
         ):
             with self.assertRaises(Http404):
                 action()
@@ -255,9 +262,9 @@ class ContractTests(TestCase):
         form = ContractForm(self.data(), user=self.owner, instance=self.contract)
         self.assertTrue(form.is_valid())
         Contract.objects.filter(pk=self.contract.pk).update(status="active")
-        with self.assertRaisesMessage(ValidationError, "Редактировать можно только черновик"):
-            update_draft(owner=self.owner, pk=self.contract.pk, data=form.cleaned_data)
-        Contract.objects.filter(pk=self.contract.pk).update(status="draft")
+        with self.assertRaisesMessage(ValidationError, "После выпуска редактирование"):
+            update_unissued_contract(owner=self.owner, pk=self.contract.pk, data=form.cleaned_data)
+        Contract.objects.filter(pk=self.contract.pk).update(status="unissued")
         self.archived.is_archived = False
         self.archived.save()
         form = ContractForm(self.data(client=self.archived.pk), user=self.owner, instance=Contract.objects.get(pk=self.contract.pk))
@@ -265,7 +272,7 @@ class ContractTests(TestCase):
         self.archived.is_archived = True
         self.archived.save()
         with self.assertRaises(ValidationError):
-            update_draft(owner=self.owner, pk=self.contract.pk, data=form.cleaned_data)
+            update_unissued_contract(owner=self.owner, pk=self.contract.pk, data=form.cleaned_data)
         self.contract.refresh_from_db()
         self.assertEqual(self.contract.client_id, self.customer.pk)
         self.assertEqual(self.contract.number, "D-001")
@@ -313,14 +320,14 @@ class ContractTests(TestCase):
                      terms="Условия", start_date=date(2026, 10, 8))
             for i in range(25)
         ])
-        params = {"q": "PAGE", "client": self.customer.pk, "status": "draft"}
+        params = {"q": "PAGE", "client": self.customer.pk, "status": "active"}
         first = self.client.get(self.url("list"), params)
         second = self.client.get(self.url("list"), params | {"page": "2"})
         self.assertEqual(len(first.context["page_obj"]), 20)
         self.assertEqual(len(second.context["page_obj"]), 5)
         ids = [c.pk for c in first.context["page_obj"]] + [c.pk for c in second.context["page_obj"]]
         self.assertEqual(len(set(ids)), 25)
-        self.assertContains(first, f"q=PAGE&amp;client={self.customer.pk}&amp;status=draft&amp;page=2")
+        self.assertContains(first, f"q=PAGE&amp;client={self.customer.pk}&amp;status=active&amp;page=2")
         self.assertEqual(self.client.get(self.url("list"), params | {"page": "bad"}).context["page_obj"].number, 1)
         self.assertEqual(self.client.get(self.url("list"), params | {"page": "999"}).context["page_obj"].number, 2)
 
@@ -359,7 +366,7 @@ class ContractTests(TestCase):
             self.assertNotContains(response, "<script>")
         response = self.client.get(self.url("detail", self.contract.pk))
         self.assertContains(response, "&lt;script&gt;")
-        self.assertContains(response, 'action="' + self.url("activate", self.contract.pk))
+        self.assertContains(response, self.url("edit", self.contract.pk))
         self.assertNotContains(response, 'action="' + self.url("complete", self.contract.pk))
         Contract.objects.filter(pk=self.contract.pk).update(status="completed")
         response = self.client.get(self.url("detail", self.contract.pk))

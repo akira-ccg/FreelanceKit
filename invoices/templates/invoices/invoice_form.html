@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{% if invoice.pk %}Редактирование черновика{% else %}Новый счёт{% endif %} — FreelanceKit{% endblock %}
-{% block layout %}draft-page{% endblock %}
+{% block title %}Выпуск счёта — FreelanceKit{% endblock %}
+{% block layout %}invoice-form-page{% endblock %}
 {% block content %}
-<h1>{% if invoice.pk %}Редактирование черновика счёта{% else %}Новый счёт{% endif %}</h1>
-<div class="panel draft-panel">
-<p>Договор необязателен и должен относиться к выбранному клиенту. Номер вводится вручную.</p>
+<h1>{% if invoice.pk %}Завершить оформление счёта{% else %}Новый счёт{% endif %}</h1>
+<div class="panel invoice-form-panel">
+<p>Для выставления счёта нужен выпущенный договор выбранного клиента. <a href="{% url 'contracts:create' %}">Выпустить договор</a></p>
 <form method="post">
     {% csrf_token %}
     <div class="field-grid">{{ form.as_p }}</div>
@@ -19,7 +19,7 @@
     </fieldset>
     {% endfor %}
     <button type="submit" name="action" value="add_row" formnovalidate>Добавить строку</button>
-    <button type="submit" name="action" value="save">Сохранить черновик</button>
+    {% include "documents/includes/final_submit.html" with button_label="Выставить счёт и получить PDF/DOCX" %}
 </form>
 <p>{% if invoice.pk %}<a href="{% url 'invoices:detail' invoice.pk %}">Отмена</a>{% else %}<a href="{% url 'invoices:list' %}">Отмена</a>{% endif %}</p>
 </div>

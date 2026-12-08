@@ -31,6 +31,7 @@
                 <dt>Дата выставления</dt><dd>{{ invoice.issue_date|date:'j E Y' }}</dd>
                 <dt>Срок оплаты</dt><dd>{{ invoice.due_date|date:'j E Y' }}</dd>
                 <dt>Договор</dt><dd>{% if invoice.contract %}<a href="{% url 'contracts:detail' invoice.contract_id %}">{{ invoice.contract.number }}</a>{% else %}Без договора{% endif %}</dd>
+                {% if contract_document %}<dt>Файлы договора</dt><dd>{% for file in contract_document.files.all %}<a href="{% url 'documents:download' file.pk %}">Договор {{ file.get_format_display }}</a> {% endfor %}</dd>{% endif %}
                 <dt>Валюта</dt><dd>{{ invoice.currency }}</dd>
             </dl>
         </section>
@@ -38,9 +39,8 @@
             <h2>Учёт оплаты</h2>
             {% if invoice.status == 'paid' %}
                 <p>Полная оплата отмечена {{ invoice.paid_at|date:'d.m.Y H:i' }}.</p>
-            {% elif invoice.status == 'draft' %}
-                <p>Счёт сохранён как черновик.</p>
-                <div class="doc-actions"><a href="{% url 'invoices:edit' invoice.pk %}">Редактировать черновик</a><a href="{% url 'invoices:delete' invoice.pk %}">Удалить черновик</a></div>
+            {% elif invoice.status == 'unissued' %}
+                <p>Счёт ожидает выпуска.</p>
             {% elif invoice.status == 'cancelled' %}<p>Счёт отменён.</p>
             {% else %}
                 <p>{% if invoice.is_overdue %}Срок оплаты истёк{% else %}Ожидается оплата до{% endif %} {{ invoice.due_date|date:'j E Y' }}.</p>

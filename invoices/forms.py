@@ -6,11 +6,23 @@ from django.forms import BaseInlineFormSet, inlineformset_factory
 from client.models import Client
 from contracts.forms import ClientChoiceField
 from contracts.models import Contract
+from documents.forms import FinalDocumentForm
 from .models import Invoice, InvoiceItem
 
 
-class InvoiceForm(forms.ModelForm):
+class IssuedContractChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, contract):
+        return f"{contract} ({contract.client.name})"
+
+
+class InvoiceForm(FinalDocumentForm):
+    submit_actions = ("issue", "add_row")
+    duplicate_number_message = "Счёт с таким номером уже существует у вас."
     client = ClientChoiceField(label="Клиент", queryset=Client.objects.none())
+    contract = IssuedContractChoiceField(
+        label="Выпущенный договор", queryset=Contract.objects.none(), empty_label="Выберите выпущенный договор",
+        error_messages={"required": "Выберите выпущенный договор.", "invalid_choice": "Выберите свой выпущенный договор."},
+    )
 
     class Meta:
         model = Invoice
@@ -29,20 +41,9 @@ class InvoiceForm(forms.ModelForm):
             allowed |= Q(pk=self.instance.client_id)
         self.fields["client"].queryset = Client.objects.filter(owner=user).filter(allowed)
         self.fields["client"].error_messages["invalid_choice"] = "Выберите своего активного клиента или сохраните текущего клиента счёта."
-        self.fields["contract"].queryset = Contract.objects.filter(owner=user)
-        self.fields["contract"].empty_label = "Без договора"
-        self.fields["contract"].error_messages["invalid_choice"] = "Выберите договор из своего списка."
+        self.fields["contract"].queryset = Contract.objects.filter(owner=user, document_versions__isnull=False).select_related("client").distinct()
         for field in ("issue_date", "due_date"):
             self.fields[field].input_formats = ("%Y-%m-%d", "%d.%m.%Y")
-
-    def clean_number(self):
-        number = self.cleaned_data["number"]
-        duplicates = Invoice.objects.filter(owner=self.user, number=number)
-        if self.instance.pk:
-            duplicates = duplicates.exclude(pk=self.instance.pk)
-        if duplicates.exists():
-            raise forms.ValidationError("Счёт с таким номером уже существует у вас.")
-        return number
 
     def clean(self):
         data = super().clean()

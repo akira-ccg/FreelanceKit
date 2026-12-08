@@ -1,9 +1,16 @@
-<h2>Версии PDF и DOCX</h2>
+<h2>Выпущенные документы</h2>
+{% if versions_page.paginator.count %}
+<p>Выпуск окончательный. Содержимое документа доступно только для чтения и скачивания.</p>
+{% else %}
 {% if legacy_without_documents %}
 <p>Этот счёт был выставлен до подключения экспорта. Комплект файлов отсутствует. Выпуск создаст снимок текущих данных, без восстановления прежних реквизитов.</p>
 {% endif %}
-<p>Выпущенные версии сохраняют реквизиты и содержимое на момент выпуска.</p>
-<p>Сначала выпустите версию, затем скачайте PDF и DOCX по ссылкам в таблице ниже.</p>
+{% if invoice.status == "unissued" or contract.status == "unissued" %}
+<p>Запись сохранена до перехода на окончательный выпуск.</p>
+{% if invoice %}<a href="{% url 'invoices:edit' invoice.pk %}">Проверить договор и выпустить счёт</a>
+{% else %}<a href="{% url 'contracts:edit' contract.pk %}">Проверить и выпустить договор</a>{% endif %}
+{% else %}
+<p>Выпуск окончательный. После него редактирование документа будет недоступно.</p>
 {% with performer_name=request.user.freelancer_profile.name.strip %}
 {% if not performer_name %}
 <p role="alert">Для выпуска файлов укажите имя или наименование исполнителя.
@@ -11,15 +18,19 @@
 {% endif %}
 <form method="post" action="{{ release_url }}">
     {% csrf_token %}{{ release_form }}
-    <button type="submit"{% if not performer_name %} disabled{% endif %}>{% if invoice.status == "draft" %}Выставить счёт и выпустить PDF/DOCX{% else %}Выпустить PDF/DOCX{% endif %}</button>
+    <button type="submit"{% if not performer_name %} disabled{% endif %}>Выпустить PDF/DOCX</button>
 </form>
 {% endwith %}
+{% endif %}
+{% endif %}
+{% if versions_page.paginator.count %}
 <div class="table-scroll">
 <table>
     <thead><tr><th>Версия</th><th>Создана</th><th>Шаблоны</th><th>Файлы</th></tr></thead>
     <tbody>{% for version in versions_page %}<tr><td>{{ version.number }}</td><td>{{ version.created_at|date:"d.m.Y H:i" }}</td><td>{{ version.template_version }}</td><td>{% for file in version.files.all %}<a href="{% url 'documents:download' file.pk %}">Скачать {{ file.get_format_display }}</a> {% endfor %}</td></tr>{% empty %}<tr><td colspan="4">Выпущенных версий пока нет.</td></tr>{% endfor %}</tbody>
 </table>
 </div>
+{% endif %}
 {% if versions_page.has_other_pages %}
 <nav aria-label="Страницы версий">
 {% if versions_page.has_previous %}<a href="?versions_page={{ versions_page.previous_page_number }}">Назад</a>{% endif %}

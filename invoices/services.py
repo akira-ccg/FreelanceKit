@@ -11,7 +11,7 @@ from .models import Invoice, InvoiceItem
 
 
 ALLOWED_TRANSITIONS = {
-    Invoice.Status.DRAFT: (Invoice.Status.ISSUED, Invoice.Status.CANCELLED),
+    Invoice.Status.UNISSUED: (Invoice.Status.ISSUED, Invoice.Status.CANCELLED),
     Invoice.Status.ISSUED: (Invoice.Status.PAID, Invoice.Status.CANCELLED),
     Invoice.Status.PAID: (),
     Invoice.Status.CANCELLED: (),
@@ -39,12 +39,22 @@ def _validate_items(invoice):
             raise ValidationError(f"Позиция {index}: {' '.join(error.messages)}") from error
 
 
+def issue_invoice_with_items(*, owner, data, items, pk=None, expected_item_ids=()):
+    from documents.services import release_version
+
+    def write_source():
+        return _write_invoice(owner=owner, data=data, items=items, pk=pk, expected_item_ids=expected_item_ids)
+
+    return release_version(owner=owner, kind="invoice", pk=pk, source_number=data["number"],
+                           request_key=data["request_key"], save_source=write_source)
+
+
 @transaction.atomic
-def save_invoice_draft(*, owner, data, items, pk=None, expected_item_ids=()):
+def _write_invoice(*, owner, data, items, pk=None, expected_item_ids=()):
     """Сохраняет полный состав позиций; не принимает owner, status и суммы от формы."""
     invoice = _locked_invoice(owner, pk) if pk else Invoice(owner=owner)
-    if invoice.status != Invoice.Status.DRAFT:
-        raise ValidationError("Редактировать можно только черновик счёта.")
+    if pk and (invoice.status != Invoice.Status.UNISSUED or invoice.document_versions.exists()):
+        raise ValidationError("После выпуска редактирование счёта недоступно.")
     current_ids = set(invoice.items.values_list("pk", flat=True)) if pk else set()
     if set(expected_item_ids) != current_ids:
         raise ValidationError("Состав позиций изменился. Обновите страницу.")
@@ -55,23 +65,26 @@ def save_invoice_draft(*, owner, data, items, pk=None, expected_item_ids=()):
         raise ValidationError("Позиции должны принадлежать редактируемому счёту.")
     # Match document releases to avoid acquiring these locks in reverse order.
     contract = data.get("contract")
-    if contract:
-        contract = get_object_or_404(Contract.objects.select_for_update().filter(owner=owner), pk=contract.pk)
+    if not contract:
+        raise ValidationError({"contract": "Выберите выпущенный договор."})
+    contract = get_object_or_404(Contract.objects.select_for_update().filter(owner=owner), pk=contract.pk)
     client = get_object_or_404(Client.objects.select_for_update().filter(owner=owner), pk=data["client"].pk)
     if client.is_archived and client.pk != invoice.client_id:
         raise ValidationError({"client": "Для нового назначения выберите активного клиента."})
-    if contract and contract.client_id != client.pk:
+    if contract.client_id != client.pk:
         raise ValidationError({"contract": "Договор должен относиться к выбранному клиенту."})
+    if not contract.document_versions.exists():
+        raise ValidationError({"contract": "Выберите выпущенный договор этого клиента."})
     for field in INVOICE_FIELDS:
         setattr(invoice, field, data[field])
     invoice.client, invoice.contract = client, contract
     invoice.full_clean()
     if pk:
-        changed = Invoice.objects.filter(pk=pk, owner=owner, status=Invoice.Status.DRAFT).update(
+        changed = Invoice.objects.filter(pk=pk, owner=owner, status=Invoice.Status.UNISSUED).update(
             **{field: getattr(invoice, field) for field in INVOICE_FIELDS}, updated_at=timezone.now(),
         )
         if not changed:
-            raise ValidationError("Счёт уже не является черновиком. Обновите страницу.")
+            raise ValidationError("Счёт уже выпущен. Обновите страницу.")
     else:
         invoice.save()
     invoice.items.exclude(pk__in=submitted_ids).delete()
@@ -109,7 +122,7 @@ def _change_status(*, owner, pk, target):
 
 
 def issue_invoice(*, owner, pk, request_key=None):
-    """Draft → issued only after a completed pair of PDF/DOCX files."""
+    """Finish an existing unissued invoice or return its original release."""
     from documents.services import release_version
     release_version(owner=owner, kind="invoice", pk=pk, request_key=request_key or uuid4(), issue_only=True)
     return Invoice.objects.get(owner=owner, pk=pk)
@@ -123,10 +136,10 @@ def transition_invoice(*, owner, pk, target, request_key=None):
 
 
 @transaction.atomic
-def delete_invoice_draft(*, owner, pk):
+def delete_unissued_invoice(*, owner, pk):
     invoice = _locked_invoice(owner, pk)
-    if invoice.status != Invoice.Status.DRAFT:
-        raise ValidationError("Удалить можно только черновик счёта.")
+    if invoice.status != Invoice.Status.UNISSUED or invoice.document_versions.exists():
+        raise ValidationError("Удалить можно только невыпущенный счёт.")
     try:
         invoice.delete()
     except (ProtectedError, RestrictedError):

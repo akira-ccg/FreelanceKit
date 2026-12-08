@@ -12,7 +12,7 @@ from contracts.models import Contract
 
 class Invoice(models.Model):
     class Status(models.TextChoices):
-        DRAFT = "draft", "Черновик"
+        UNISSUED = "unissued", "Ожидает выпуска"
         ISSUED = "issued", "Выставлен"
         PAID = "paid", "Оплачен"
         CANCELLED = "cancelled", "Отменён"
@@ -29,7 +29,7 @@ class Invoice(models.Model):
     currency = models.CharField("Валюта", max_length=3, choices=Currency.choices, default=Currency.RUB)
     issue_date = models.DateField("Дата выставления")
     due_date = models.DateField("Срок оплаты")
-    status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.DRAFT)
+    status = models.CharField("Статус", max_length=20, choices=Status.choices, default=Status.ISSUED)
     paid_at = models.DateTimeField("Оплата отмечена", blank=True, null=True)
     created_at = models.DateTimeField("Создан", auto_now_add=True)
     updated_at = models.DateTimeField("Изменён", auto_now=True)
@@ -42,7 +42,7 @@ class Invoice(models.Model):
             models.UniqueConstraint(fields=("id", "owner"), name="invoice_id_owner_key"),
             models.UniqueConstraint(fields=("owner", "number"), name="invoice_owner_number_unique", violation_error_message="Счёт с таким номером уже существует у вас."),
             models.CheckConstraint(condition=models.Q(due_date__gte=models.F("issue_date")), name="invoice_dates_valid", violation_error_message="Срок оплаты не может быть раньше даты выставления."),
-            models.CheckConstraint(condition=models.Q(status__in=["draft", "issued", "paid", "cancelled"]), name="invoice_status_valid"),
+            models.CheckConstraint(condition=models.Q(status__in=["unissued", "issued", "paid", "cancelled"]), name="invoice_status_valid"),
             models.CheckConstraint(condition=models.Q(currency__in=["RUB", "USD", "EUR"]), name="invoice_currency_valid"),
             models.CheckConstraint(
                 condition=(models.Q(status="paid", paid_at__isnull=False) | (~models.Q(status="paid") & models.Q(paid_at__isnull=True))),
@@ -56,9 +56,14 @@ class Invoice(models.Model):
         errors = {}
         if self.owner_id and self.client_id and not Client.objects.filter(pk=self.client_id, owner_id=self.owner_id).exists():
             errors["client"] = "Клиент должен принадлежать владельцу счёта."
-        if self.contract_id and self.owner_id and self.client_id:
-            if not Contract.objects.filter(pk=self.contract_id, owner_id=self.owner_id, client_id=self.client_id).exists():
+        if self._state.adding and not self.contract_id:
+            errors["contract"] = "Для нового счёта выберите выпущенный договор."
+        elif self.contract_id and self.owner_id and self.client_id:
+            contracts = Contract.objects.filter(pk=self.contract_id, owner_id=self.owner_id, client_id=self.client_id)
+            if not contracts.exists():
                 errors["contract"] = "Договор должен принадлежать вам и относиться к выбранному клиенту."
+            elif self._state.adding and not contracts.filter(document_versions__isnull=False).exists():
+                errors["contract"] = "Для нового счёта выберите выпущенный договор."
         if self.issue_date and self.due_date and self.due_date < self.issue_date:
             errors["due_date"] = "Срок оплаты не может быть раньше даты выставления."
         if errors:

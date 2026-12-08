@@ -94,7 +94,7 @@ button.exit:hover { background: var(--soft); color: var(--ink); }
 .status { display: inline-flex; align-items: center; gap: 5px; width: max-content; max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); color: var(--ink); font-size: 11px; line-height: 1.45; font-weight: 600; }
 .status .icon { width: 12px; height: 12px; }
 .status.late { color: var(--on-ink); background: var(--ink); border-color: var(--ink); }
-.status.draft { background: var(--paper); border-style: dashed; }
+.status.unissued { background: var(--paper); border-style: dashed; }
 .status.paid { background: var(--soft); border-color: var(--control-border); }
 .empty { padding: 28px; margin: 0; text-align: center; color: var(--muted); }
 .register-panel { overflow: hidden; }
@@ -139,7 +139,7 @@ button.exit:hover { background: var(--soft); color: var(--ink); }
 .items th:last-child, .items td:last-child { width: 35%; padding-left: 8px; }
 .items small { margin: 3px 0 0; }
 .detail-aside { min-width: 0; display: grid; gap: 14px; }
-.sidebox, .profile-card, .versions, .draft-panel { padding: 22px; }
+.sidebox, .profile-card, .versions, .invoice-form-panel { padding: 22px; }
 .sidebox h2 { font-size: 17px; margin: 0; }
 .sidebox dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); display: grid; margin: 17px 0 0; }
 .sidebox dt, .sidebox dd { border-bottom: 1px solid var(--line); padding: 10px 0; margin: 0; }
@@ -152,13 +152,13 @@ button.exit:hover { background: var(--soft); color: var(--ink); }
 .versions { margin-top: 20px; }
 .versions h2, .profile-card h2 { margin-top: 0; }
 .profile-card { max-width: 720px; }
-.profile-card form, .draft-panel > :last-child { margin-bottom: 0; }
-.draft-panel { max-width: 780px; }
+.profile-card form, .invoice-form-panel > :last-child { margin-bottom: 0; }
+.invoice-form-panel { max-width: 780px; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin-bottom: 18px; }
 .field-grid p { margin: 0; min-width: 0; }
 .field-grid .errorlist { grid-column: 1 / -1; }
-.draft-panel fieldset { max-width: 100%; }
-.draft-panel fieldset .field-grid p:has([name$="-description"]) { grid-column: 1 / -1; }
+.invoice-form-panel fieldset { max-width: 100%; }
+.invoice-form-panel fieldset .field-grid p:has([name$="-description"]) { grid-column: 1 / -1; }
 
 @media (max-width: 1150px) {
     .workspace { --rail: 180px; }
@@ -218,7 +218,7 @@ button.exit:hover { background: var(--soft); color: var(--ink); }
     .filter-bar { flex-wrap: wrap; }
     .search-field { width: 100%; }
     .filter-bar select { flex: 1; max-width: none; }
-    .ledger-filters, .invoice-paper, .sidebox, .versions, .draft-panel, .profile-card { padding: 16px; }
+    .ledger-filters, .invoice-paper, .sidebox, .versions, .invoice-form-panel, .profile-card { padding: 16px; }
     .directory-grid, .field-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 460px) {
