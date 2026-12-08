@@ -3,9 +3,12 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from zipfile import ZipFile
 
+from docx import Document
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from pypdf import PdfReader
 
 
 def private_root():
@@ -64,10 +67,33 @@ def checked_file(file):
     return path
 
 
-def ensure_complete(version):
+def validate_exports(pdf_path, docx_path):
+    try:
+        with pdf_path.open("rb") as stream:
+            if stream.read(5) != b"%PDF-":
+                raise ValueError("Invalid PDF signature")
+            stream.seek(0)
+            if not PdfReader(stream).pages:
+                raise ValueError("Empty PDF")
+    except Exception as error:
+        raise ValidationError("Файл PDF повреждён или не содержит страниц.") from error
+
+    try:
+        with docx_path.open("rb") as stream:
+            with ZipFile(stream) as archive:
+                if archive.testzip() or "word/document.xml" not in archive.namelist():
+                    raise ValueError("Invalid Word document package")
+            stream.seek(0)
+            Document(stream)
+    except Exception as error:
+        raise ValidationError("Файл DOCX повреждён.") from error
+
+
+def ensure_complete(version, *, verify_formats=False):
     files = list(version.files.all())
     if {file.format for file in files} != {"pdf", "docx"} or len(files) != 2:
         raise ValidationError("Версия не содержит полного комплекта PDF и DOCX. Обратитесь к администратору.")
-    for file in files:
-        checked_file(file)
+    paths = {file.format: checked_file(file) for file in files}
+    if verify_formats:
+        validate_exports(paths["pdf"], paths["docx"])
     return version

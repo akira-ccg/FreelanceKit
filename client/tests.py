@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db.models.deletion import ProtectedError
-from django.test import Client as HttpClient, TestCase
+from django.test import Client as HttpClient, TestCase, tag
 from django.urls import reverse
 
 from .forms import ClientForm
@@ -20,6 +20,7 @@ class ClientTests(TestCase):
     def url(self, name, pk=None):
         return reverse(f"client:{name}", kwargs={"pk": pk} if pk is not None else None)
 
+    @tag("permissions")
     def test_all_routes_require_login(self):
         self.client.logout()
         for name in ("list", "create", "detail", "edit", "delete", "archive", "restore"):
@@ -31,6 +32,7 @@ class ClientTests(TestCase):
         self.own.refresh_from_db()
         self.assertFalse(self.own.is_archived)
 
+    @tag("permissions")
     def test_foreign_client_cannot_be_read_changed_deleted_or_archived(self):
         for name in ("detail", "edit", "delete", "archive", "restore"):
             methods = (self.client.post,) if name in ("archive", "restore") else (self.client.get, self.client.post)

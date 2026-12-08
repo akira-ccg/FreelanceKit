@@ -278,8 +278,40 @@ docxtpl заполняет настоящие DOCX-шаблоны; Word/LibreOff
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.\.venv\Scripts\python.exe manage.py test --noinput
+.\.venv\Scripts\python.exe manage.py test
 ```
+
+Для отдельного запуска новых групп укажите `--tag=unit`, `--tag=integration`,
+`--tag=permissions` или `--tag=idempotency`. Модульные тесты запускаются без
+подключения к БД. Интеграционные тесты используют PostgreSQL и временное
+хранилище документов.
+
+Для Selenium E2E установите Google Chrome и тестовые зависимости. Первый
+запуск может загрузить драйвер через Selenium Manager. Для выбора конкретного
+Chrome можно задать путь к исполняемому файлу в `CHROME_BIN`, а для уже
+установленного ChromeDriver — в `SE_CHROMEDRIVER`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
+.\.venv\Scripts\python.exe manage.py test e2e.browser
+```
+
+Chrome проверяет регистрацию и доступ к клиенту при смене аккаунта, затем
+отдельно проходит создание, выставление и оплату счёта. Тест скачивает PDF и
+DOCX и сверяет номер счёта, стороны, срок оплаты, позицию и сумму. GitHub Actions
+запускает серверные и браузерные тесты при push и pull request.
+
+Два запроса на выпуск с одним `request_key` для того же владельца и документа
+возвращают одну версию. Повтор оплаты сохраняет первую отметку времени.
+Форма создания клиента обрабатывает два одинаковых POST как два создания.
+Повторное архивирование или восстановление сохраняет статус клиента и обновляет
+`updated_at`.
+
+Для проверки уже выпущенных файлов выполните `python manage.py audit_documents --strict`
+в окружении приложения. В Docker используйте `docker compose exec web python manage.py audit_documents --strict`.
+Команда сверяет размер и SHA-256, открывает PDF и DOCX и возвращает ненулевой
+код при неполном или повреждённом комплекте. Старые счета без выпущенных версий
+попадают в отдельный информационный список.
 
 Тесты проверяют вход/выход, доступ без авторизации и между двумя владельцами,
 подмену owner/user в формах, ошибки валидации, CSRF, CRUD, поиск, пагинацию,

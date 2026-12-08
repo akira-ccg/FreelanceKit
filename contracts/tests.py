@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
-from django.test import Client as HttpClient, TestCase
+from django.test import Client as HttpClient, TestCase, tag
 from django.urls import reverse
 
 from client.models import Client
@@ -43,6 +43,7 @@ class ContractTests(TestCase):
     def url(self, name, pk=None):
         return reverse(f"contracts:{name}", kwargs={"pk": pk} if pk is not None else None)
 
+    @tag("permissions")
     def test_anonymous_has_no_access_to_any_route(self):
         self.client.logout()
         for name in ("list", "create", "detail", "edit", "delete", "activate", "complete", "cancel"):
@@ -54,6 +55,7 @@ class ContractTests(TestCase):
         self.assertEqual(self.contract.status, Contract.Status.DRAFT)
         self.assertEqual(Contract.objects.count(), 2)
 
+    @tag("permissions")
     def test_foreign_contract_is_inaccessible(self):
         for name in ("detail", "edit", "delete", "activate", "complete", "cancel"):
             methods = (self.client.post,) if name in ("activate", "complete", "cancel") else (self.client.get, self.client.post)
@@ -218,6 +220,7 @@ class ContractTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Contract.objects.filter(pk=self.contract.pk).update(status="unknown")
 
+    @tag("idempotency")
     def test_status_actions_post_only_and_repeated_action_rejected(self):
         for name in ("activate", "complete", "cancel"):
             self.assertEqual(self.client.get(self.url(name, self.contract.pk)).status_code, 405)

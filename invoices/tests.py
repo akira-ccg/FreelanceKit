@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
-from django.test import Client as HttpClient, TestCase, override_settings
+from django.test import Client as HttpClient, TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
@@ -104,6 +104,7 @@ class InvoiceTests(TestCase):
             huge = InvoiceItem(quantity=Decimal("999999999.999"), unit_price=Decimal("999999999999.99"))
             self.assertEqual(huge.amount, Decimal("999999999998990000000.00"))
 
+    @tag("permissions")
     def test_anonymous_cannot_access_routes(self):
         self.client.logout()
         for name in ("list", "create", "detail", "edit", "delete", "issue", "pay", "cancel"):
@@ -112,6 +113,7 @@ class InvoiceTests(TestCase):
                 with self.subTest(name=name, method=method.__name__):
                     self.assertRedirects(method(url), reverse("accounts:login") + "?next=" + url)
 
+    @tag("permissions")
     def test_foreign_invoice_routes_and_filter_are_inaccessible(self):
         for name in ("detail", "edit", "delete", "issue", "pay", "cancel"):
             methods = (self.client.post,) if name in ("issue", "pay", "cancel") else (self.client.get, self.client.post)
@@ -128,6 +130,20 @@ class InvoiceTests(TestCase):
         response = self.client.get(self.url("list"))
         self.assertNotContains(response, "I-1")
         self.assertEqual(self.client.get(self.url("detail", self.invoice.pk)).status_code, 404)
+
+    @tag("integration", "idempotency")
+    def test_resubmitting_draft_creation_preserves_the_original_items(self):
+        payload = self.post_data(number="Повтор-1")
+        url = self.url("create")
+        response = self.client.post(url, payload)
+        invoice = Invoice.objects.get(owner=self.owner, number="Повтор-1")
+        self.assertRedirects(response, self.url("detail", invoice.pk))
+        items = list(invoice.items.values())
+        self.assertEqual(len(items), 1)
+        repeated = self.client.post(url, payload)
+        self.assertContains(repeated, "Счёт с таким номером уже существует у вас.")
+        self.assertEqual(Invoice.objects.get(owner=self.owner, number="Повтор-1").pk, invoice.pk)
+        self.assertEqual(list(invoice.items.values()), items)
 
     def test_create_ignores_owner_status_paid_at_and_browser_totals(self):
         data = self.post_data(owner=self.other.pk, status="paid", paid_at="2026-10-08T00:00:00", total="0", **{"items-0-amount": "0", "items-0-invoice": ""})
@@ -355,6 +371,7 @@ class InvoiceTests(TestCase):
                     if (source, target) not in allowed:
                         self.assertEqual(self.invoice.paid_at, previous_paid_at)
 
+    @tag("idempotency")
     def test_status_posts_only_payment_is_manual_and_repeat_preserves_timestamp(self):
         for name in ("issue", "pay", "cancel"):
             self.assertEqual(self.client.get(self.url(name, self.invoice.pk)).status_code, 405)

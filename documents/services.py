@@ -5,14 +5,12 @@ from pathlib import Path
 import shutil
 import tempfile
 from uuid import UUID, uuid4
-from zipfile import ZipFile
 
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.db.models import Max
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from pypdf import PdfReader
 
 from client.models import Client
 from contracts.models import Contract
@@ -21,21 +19,10 @@ from .exporters.docx import export_docx
 from .exporters.pdf import export_pdf
 from .models import DocumentFile, DocumentVersion
 from .snapshots import TEMPLATE_VERSIONS, prepare_snapshot
-from .storage import ensure_complete, private_root, storage_lock
+from .storage import ensure_complete, private_root, storage_lock, validate_exports
 
 
 logger = logging.getLogger(__name__)
-
-
-def _validate_exports(directory):
-    pdf = directory / "document.pdf"
-    if not pdf.read_bytes().startswith(b"%PDF-") or not PdfReader(pdf).pages:
-        raise ValueError("Invalid PDF")
-    with ZipFile(directory / "document.docx") as archive:
-        if archive.testzip() or "word/document.xml" not in archive.namelist():
-            raise ValueError("Invalid DOCX")
-    from docx import Document
-    Document(directory / "document.docx")
 
 
 def release_version(*, owner, kind, pk, request_key, issue_only=False):
@@ -90,7 +77,7 @@ def _release_version(*, owner, kind, pk, request_key, issue_only=False):
                 try:
                     export_pdf(snapshot, directory / "document.pdf")
                     export_docx(snapshot, directory / "document.docx")
-                    _validate_exports(directory)
+                    validate_exports(directory / "document.pdf", directory / "document.docx")
                     for name in ("document.pdf", "document.docx"):
                         with (directory / name).open("r+b") as output:
                             os.fsync(output.fileno())

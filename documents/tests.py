@@ -18,7 +18,7 @@ from django.core.management import call_command
 from django.db import IntegrityError, close_old_connections, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models.deletion import ProtectedError
-from django.test import Client as HttpClient, TestCase, TransactionTestCase, override_settings
+from django.test import Client as HttpClient, TestCase, TransactionTestCase, override_settings, tag
 from django.urls import reverse
 from pypdf import PdfReader
 
@@ -250,6 +250,7 @@ class DocumentTests(DocumentFixtures, TestCase):
         self.assertEqual(next_version.snapshot["performer"]["name"], "Новое имя")
         self.assertEqual(next_version.snapshot["terms"], "Новые условия")
 
+    @tag("idempotency")
     def test_repeated_request_returns_same_files_even_after_invoice_payment(self):
         key = uuid4()
         version = self.release("invoice", key)
@@ -387,6 +388,7 @@ class DocumentTests(DocumentFixtures, TestCase):
                     connection.check_constraints()
                 self.assertEqual(error.exception.__cause__.diag.constraint_name, f"version_{kind}_owner_fk")
 
+    @tag("permissions")
     def test_private_downloads_require_authentication_and_owner(self):
         version = self.release()
         for file in version.files.all():
@@ -580,6 +582,7 @@ class ConcurrentReleaseTests(DocumentFixtures, TransactionTestCase):
         finally:
             close_old_connections()
 
+    @tag("idempotency")
     def test_parallel_requests_have_sequential_versions_and_idempotent_key(self):
         for keys, expected in (([uuid4(), uuid4()], [1, 2]), ([uuid4()]*2, [3, 3])):
             with ThreadPoolExecutor(max_workers=2) as pool:
