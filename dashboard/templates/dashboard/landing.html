@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}FreelanceKit — учёт клиентов, договоров и счетов{% endblock %}
+{% block search_metadata %}
+    <meta name="description" content="FreelanceKit — CRM для фрилансеров. Ведите базу клиентов, оформляйте договоры, выставляйте счета на оплату и отслеживайте просрочки.">
+{% endblock %}
+{% block layout %}landing-page{% endblock %}
+{% block content %}
+<section class="landing-hero" aria-labelledby="landing-title">
+    <div class="landing-intro">
+        <h1 id="landing-title">CRM для фрилансеров</h1>
+        <p>Храните контакты заказчиков, оформляйте договоры и выставляйте счета в одном кабинете.</p>
+        <a class="button-link" href="{% if user.is_authenticated %}{% url 'dashboard:index' %}{% else %}{% url 'accounts:login' %}{% endif %}">
+            {% if user.is_authenticated %}Открыть кабинет{% else %}Войти в кабинет{% endif %}
+            {% include 'includes/icon.html' with name='arrow' %}
+        </a>
+    </div>
+    <div class="landing-art">
+        <img src="{% static 'images/document-folder.webp' %}" alt="" width="1122" height="1402">
+    </div>
+</section>
+
+<section class="landing-features" aria-label="Возможности FreelanceKit">
+    <article>
+        {% include 'includes/icon.html' with name='clients' %}
+        <h2>База клиентов</h2>
+        <p>Храните контакты и реквизиты заказчиков. Ищите по имени, компании или email, а неактивные карточки переносите в архив.</p>
+    </article>
+    <article>
+        {% include 'includes/icon.html' with name='contract' %}
+        <h2>Учёт договоров</h2>
+        <p>Оформите договор с клиентом, укажите условия и сроки. Скачайте договор в Word или PDF из его карточки.</p>
+    </article>
+    <article>
+        {% include 'includes/icon.html' with name='invoice' %}
+        <h2>Счёт на оплату</h2>
+        <p>Ведите учёт счетов в рублях, долларах или евро. На «Обзоре» видны суммы к получению и просроченные счета.</p>
+    </article>
+</section>
+
+<section class="landing-audience" aria-labelledby="audience-title">
+    <h2 id="audience-title">CRM для самозанятых и независимых специалистов</h2>
+    <p>Подходит дизайнерам, разработчикам, редакторам и консультантам, которые сами ведут нескольких заказчиков. Заполняйте документы за компьютером, проверяйте клиентов и статусы счетов со смартфона.</p>
+</section>
+
+<section class="landing-questions" aria-labelledby="questions-title">
+    <h2 id="questions-title">Как работать с FreelanceKit</h2>
+    <article>
+        <h3>Как создать договор онлайн?</h3>
+        <p>В разделе «Договоры» выберите клиента, проверьте условия и выпустите договор. PDF и DOCX доступны в карточке. После выпуска условия зафиксированы.</p>
+    </article>
+    <article>
+        <h3>Как выставить счёт клиенту?</h3>
+        <p>Для нового счёта нужен выпущенный договор этого клиента. Откройте договор и выберите «Выставить счёт по этому договору». Укажите услуги, цены и срок оплаты. После выпуска реквизиты и позиции счёта зафиксированы. В карточке счёта можно скачать PDF или DOCX и отметить оплату.</p>
+    </article>
+    <article>
+        <h3>Как получить доступ?</h3>
+        <p>Для работы в кабинете нужны имя пользователя и пароль. {% if not user.is_authenticated %}<a href="{% url 'accounts:register' %}">Создать аккаунт</a>{% endif %}</p>
+    </article>
+</section>
+{% endblock %}

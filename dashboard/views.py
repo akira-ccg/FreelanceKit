@@ -9,6 +9,11 @@ from contracts.models import Contract
 from invoices.models import Invoice
 
 
+@require_safe
+def landing(request):
+    return render(request, "dashboard/landing.html", {"public_page": True})
+
+
 @login_required
 @require_safe
 def dashboard(request):

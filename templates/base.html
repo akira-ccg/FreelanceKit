@@ -5,15 +5,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}FreelanceKit{% endblock %}</title>
+    {% block search_metadata %}<meta name="robots" content="noindex">{% endblock %}
     <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'images/fold.svg' %}">
     <script src="{% static 'js/theme.js' %}"></script>
     <link rel="stylesheet" href="{% stylesheet_url 'css/app.css' %}">
-    {% if user.is_authenticated %}<link rel="stylesheet" href="{% stylesheet_url 'css/workspace.css' %}">{% endif %}
+    {% if user.is_authenticated and not public_page %}<link rel="stylesheet" href="{% stylesheet_url 'css/workspace.css' %}">{% endif %}
     {% block scripts %}{% endblock %}
 </head>
-<body{% if user.is_authenticated %} class="workspace"{% endif %}>
+<body{% if user.is_authenticated and not public_page %} class="workspace"{% endif %}>
     <a class="skip-link" href="#main-content">К содержанию</a>
-    {% if user.is_authenticated %}
+    {% if user.is_authenticated and not public_page %}
         {% with display_name=user.freelancer_profile.name|default:user.get_full_name|default:user.username %}
         <aside class="rail">
             <a class="rail-brand" href="{% url 'dashboard:index' %}">{% include 'includes/brand.html' %}</a>
@@ -48,9 +49,9 @@
         {% endwith %}
     {% else %}
         <header class="app-header"><div class="header-content">
-            <a class="guest-brand" href="{% url 'dashboard:index' %}">{% include 'includes/brand.html' %}</a>
+            <a class="guest-brand" href="{% url 'dashboard:landing' %}">{% include 'includes/brand.html' %}</a>
             <div class="header-tools">
-                <span class="account-label">{% include 'includes/icon.html' with name='user' %}Личный кабинет</span>
+                {% if not public_page %}<span class="account-label">{% include 'includes/icon.html' with name='user' %}Личный кабинет</span>{% endif %}
                 {% include 'includes/theme_switch.html' %}
             </div>
         </div></header>
