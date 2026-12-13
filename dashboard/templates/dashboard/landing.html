@@ -1,26 +1,45 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load workspace %}
 {% block title %}FreelanceKit — учёт клиентов, договоров и счетов{% endblock %}
 {% block search_metadata %}
     <meta name="description" content="FreelanceKit — CRM для фрилансеров. Ведите базу клиентов, оформляйте договоры, выставляйте счета на оплату и отслеживайте просрочки.">
 {% endblock %}
 {% block layout %}landing-page{% endblock %}
+{% block scripts %}
+    <link rel="stylesheet" href="{% stylesheet_url 'css/folder.css' %}">
+    <link rel="stylesheet" href="{% stylesheet_url 'css/landing.css' %}">
+    <script defer src="{% stylesheet_url 'js/landing.js' %}"></script>
+{% endblock %}
 {% block content %}
+{% url 'dashboard:example_invoice' as example_url %}
 <section class="landing-hero" aria-labelledby="landing-title">
-    <div class="landing-intro">
-        <h1 id="landing-title">CRM для фрилансеров</h1>
-        <p>Храните контакты заказчиков, оформляйте договоры и выставляйте счета в одном кабинете.</p>
-        <a class="button-link" href="{% if user.is_authenticated %}{% url 'dashboard:index' %}{% else %}{% url 'accounts:login' %}{% endif %}">
-            {% if user.is_authenticated %}Открыть кабинет{% else %}Войти в кабинет{% endif %}
-            {% include 'includes/icon.html' with name='arrow' %}
-        </a>
+    <div class="landing-intro" aria-live="polite" aria-atomic="true">
+        <p class="eyebrow">Кабинет фрилансера</p>
+        <h1 id="landing-title"><span>От договора</span> <span>до оплаты.</span></h1>
+        <p class="lead">Ведите клиентов, оформляйте договоры и следите за сроками оплаты в одном месте.</p>
+        <div class="landing-actions">
+            <a class="button-link" href="{{ example_url }}"><span>Посмотреть счёт</span> {% include 'includes/icon.html' with name='arrow' %}</a>
+            <a class="tour" href="#how">{% include 'includes/icon.html' with name='play' %} <span>Как это работает</span></a>
+        </div>
     </div>
-    <div class="landing-art">
-        <img src="{% static 'images/document-folder.webp' %}" alt="" width="1122" height="1402">
-    </div>
+    {% include 'includes/folder.html' %}
 </section>
-
-<section class="landing-features" aria-label="Возможности FreelanceKit">
+<section class="week" aria-label="Пример календаря оплат">
+    <a class="week-label" href="{% url 'dashboard:index' %}">
+        <strong>Календарь оплат {% include 'includes/icon.html' with name='diagonal' %}</strong>
+        <small>{% if monday.month == sunday.month %}{{ monday.day }}{% else %}{{ monday|date:"j E" }}{% endif %}–{{ sunday|date:"j E Y" }}</small>
+    </a>
+    <div class="week-days">
+        {% for label, day in week %}
+            <a href="{% url 'dashboard:index' %}?date={{ day|date:'Y-m-d' }}" {% if day == today %}aria-current="date"{% endif %} aria-label="Открыть календарь на {{ day|date:'j E' }}">
+                <small>{{ label }}</small>{{ day.day }}
+            </a>
+        {% endfor %}
+    </div>
+    <a class="week-total" href="{{ example_url }}"><span><small>Сегодня к оплате</small><strong>48 000 ₽</strong></span>{% include 'includes/icon.html' with name='diagonal' %}</a>
+</section>
+<p class="demo-note">В папке и календаре показаны данные для примера.</p>
+<section class="landing-features" id="how" aria-label="Как это работает">
     <article>
         {% include 'includes/icon.html' with name='clients' %}
         <h2>База клиентов</h2>
@@ -34,7 +53,7 @@
     <article>
         {% include 'includes/icon.html' with name='invoice' %}
         <h2>Счёт на оплату</h2>
-        <p>Ведите учёт счетов в рублях, долларах или евро. На «Обзоре» видны суммы к получению и просроченные счета.</p>
+        <p>Ведите учёт счетов в рублях, долларах или евро. В календаре видны сроки, суммы к получению и просроченные счета.</p>
     </article>
 </section>
 
@@ -47,7 +66,7 @@
     <h2 id="questions-title">Как работать с FreelanceKit</h2>
     <article>
         <h3>Как создать договор онлайн?</h3>
-        <p>В разделе «Договоры» выберите клиента, проверьте условия и выпустите договор. PDF и DOCX доступны в карточке. После выпуска условия зафиксированы.</p>
+        <p>Укажите имя в профиле и добавьте клиента. В разделе «Договоры» выберите его, проверьте условия и выпустите договор. PDF и DOCX доступны в карточке. После выпуска условия зафиксированы.</p>
     </article>
     <article>
         <h3>Как выставить счёт клиенту?</h3>

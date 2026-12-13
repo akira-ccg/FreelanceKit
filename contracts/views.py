@@ -83,7 +83,10 @@ def _save_form(request, form, contract=None):
 @login_required
 @require_http_methods(["GET", "POST"])
 def contract_create(request):
-    form = ContractForm(request.POST if request.method == "POST" else None, user=request.user)
+    form = ContractForm(
+        request.POST if request.method == "POST" else None, user=request.user,
+        initial={"client": request.GET.get("client")} if request.method == "GET" else None,
+    )
     if request.method == "POST" and form.is_valid():
         contract = _save_form(request, form)
         if contract:

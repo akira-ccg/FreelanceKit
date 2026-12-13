@@ -1,7 +1,6 @@
 {% extends 'base.html' %}
 {% load workspace %}
 {% block title %}Счёт {{ invoice.number }} — FreelanceKit{% endblock %}
-{% block breadcrumb %}Счёт № {{ invoice.number }}{% endblock %}
 {% block layout %}invoice-page{% endblock %}
 {% block content %}
 <a class="back-link text-link" href="{% url 'invoices:list' %}">{% include 'includes/icon.html' with name='back' %}К списку счетов</a>
@@ -14,7 +13,7 @@
         <p class="doc-total">{{ total|floatformat:'-2g' }} {{ unit }}</p>
         <div class="parties">
             <div><small>Исполнитель</small><a href="{% url 'accounts:profile' %}">{{ user.freelancer_profile.name|default:'Заполнить профиль' }}</a></div>
-            <div><small>Заказчик</small><a href="{% url 'client:detail' invoice.client_id %}">{{ invoice.client.name }}</a>{% if invoice.client.is_archived %} (в архиве){% endif %}</div>
+            <div><small>Заказчик</small><a class="person" href="{% url 'client:detail' invoice.client_id %}">{% include 'includes/client_avatar.html' with client=invoice.client %}{{ invoice.client.name }}</a>{% if invoice.client.is_archived %} (в архиве){% endif %}</div>
         </div>
         <table class="items">
             <thead><tr><th>Услуга</th><th class="amount">Сумма</th></tr></thead>

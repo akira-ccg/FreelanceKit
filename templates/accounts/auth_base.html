@@ -1,12 +1,11 @@
 {% extends 'base.html' %}
+{% load workspace %}
+{% block scripts %}<link rel="stylesheet" href="{% stylesheet_url 'css/folder.css' %}">{% endblock %}
 {% block layout %}login-page{% endblock %}
 {% block content %}
 <div class="login-layout">
-    <aside class="stationery">
-        <div class="stationery-caption">
-            <h2>Рабочее<br>пространство</h2>
-            <p>Клиенты, договоры и счета</p>
-        </div>
+    <aside class="stationery" aria-hidden="true">
+        {% include 'includes/folder.html' %}
     </aside>
     <section class="login-panel" aria-labelledby="login-title">
         <div class="login-inner">

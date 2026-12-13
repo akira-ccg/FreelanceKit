@@ -4,25 +4,30 @@
 {% block title %}Договоры — FreelanceKit{% endblock %}
 {% block content %}
 <div class="page-heading">
-    <h1>Договоры</h1>
-    <a class="button-link" href="{% url 'contracts:create' %}">Создать договор</a>
+    <h1>Договоры <small>{{ page_obj.paginator.count }}</small></h1>
+    <a class="button-link" href="{% url 'contracts:create' %}">{% include 'includes/icon.html' with name='plus' %}Создать договор</a>
 </div>
 <form method="get" class="filters">
     {{ form.as_p }}
     <button type="submit">Найти</button>
     <a href="{% url 'contracts:list' %}">Сбросить фильтры</a>
 </form>
-<p>Найдено: {{ page_obj.paginator.count }}</p>
-<div class="directory-grid">
-{% for contract in page_obj %}
-    <article class="panel directory-card">
-        <span class="client-avatar" aria-hidden="true">{{ contract.client.name|initials }}</span>
-        <h2><a href="{% url 'contracts:detail' contract.pk %}">{{ contract.title }}</a></h2>
-        <p>{{ contract.number }} · <a href="{% url 'client:detail' contract.client_id %}">{{ contract.client.name }}</a>{% if contract.client.is_archived %} (в архиве){% endif %}</p>
-        <p>{{ contract.get_status_display }} · с {{ contract.start_date|date:"d.m.Y" }}</p>
-        <a class="text-link" href="{% url 'invoices:list' %}?contract={{ contract.pk }}">Счета по договору {% include 'includes/icon.html' with name='arrow' %}</a>
+<div class="directory">
+    <div class="directory-row directory-labels" aria-hidden="true"><span>Клиент</span><span>Договор и услуга</span><span>Статус</span></div>
+    {% for contract in page_obj %}
+    <article class="directory-row">
+        <a class="person" href="{% url 'client:detail' contract.client_id %}">
+            {% include 'includes/client_avatar.html' with client=contract.client %}
+            <span>{{ contract.client.name }}{% if contract.client.is_archived %} (в архиве){% endif %}</span>
+        </a>
+        <a class="contract-title" href="{% url 'contracts:detail' contract.pk %}">№ {{ contract.number }}<small>{{ contract.title }}</small></a>
+        <div class="related">
+            <span class="status {{ contract.status }}">{{ contract.get_status_display }}</span>
+            <small>с {{ contract.start_date|date:"d.m.Y" }} · <a href="{% url 'invoices:list' %}?contract={{ contract.pk }}">Счета</a></small>
+        </div>
+        <a class="open-record" href="{% url 'contracts:detail' contract.pk %}" aria-label="Открыть договор · {{ contract.number }}">{% include 'includes/icon.html' with name='chevron' %}</a>
     </article>
-{% empty %}<p class="panel empty">Договоры не найдены.</p>{% endfor %}
+    {% empty %}<p class="empty">Договоры не найдены.</p>{% endfor %}
 </div>
 {% if page_obj.has_other_pages %}
 <nav aria-label="Страницы договоров">

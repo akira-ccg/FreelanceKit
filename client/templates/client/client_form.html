@@ -5,7 +5,7 @@
 <p>Адрес и реквизиты для документов можно заполнить позже.</p>
 <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
+    <div class="field-grid">{{ form.as_p }}</div>
     <button type="submit">Сохранить</button>
 </form>
 <p>{% if client %}<a href="{% url 'client:detail' client.pk %}">Отмена</a>{% else %}<a href="{% url 'client:list' %}">Отмена</a>{% endif %}</p>

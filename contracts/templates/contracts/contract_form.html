@@ -2,10 +2,10 @@
 {% block title %}Выпуск договора — FreelanceKit{% endblock %}
 {% block content %}
 <h1>{% if contract %}Завершить оформление договора{% else %}Новый договор{% endif %}</h1>
-<p>Номер вводится вручную и должен быть уникальным среди ваших договоров.</p>
+<p>Сначала выберите клиента или <a href="{% url 'client:create' %}">добавьте нового</a>. Номер вводится вручную и должен быть уникальным среди ваших договоров.</p>
 <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
+    <div class="field-grid">{{ form.as_p }}</div>
     {% include "documents/includes/final_submit.html" with button_label="Выпустить договор и получить PDF/DOCX" %}
 </form>
 <p>{% if contract %}<a href="{% url 'contracts:detail' contract.pk %}">Отмена</a>{% else %}<a href="{% url 'contracts:list' %}">Отмена</a>{% endif %}</p>

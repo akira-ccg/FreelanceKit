@@ -1,6 +1,5 @@
 (() => {
     const storageKey = "freelancekit.theme";
-    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
     let preference;
     let toggle;
 
@@ -14,7 +13,7 @@
     }
 
     function applyTheme() {
-        const theme = preference ?? (systemTheme.matches ? "dark" : "light");
+        const theme = preference ?? "dark";
         document.documentElement.dataset.theme = theme;
         if (toggle) toggle.setAttribute("aria-checked", String(theme === "dark"));
     }
@@ -25,7 +24,6 @@
     }
 
     restoreTheme();
-    systemTheme.addEventListener("change", applyTheme);
     window.addEventListener("storage", event => {
         if (event.key === storageKey || event.key === null) restoreTheme();
     });

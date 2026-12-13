@@ -5,7 +5,7 @@
 <p>Реквизиты можно заполнить позже, перед выпуском документов.</p>
 <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
+    <div class="field-grid">{{ form.as_p }}</div>
     <button type="submit">Сохранить</button>
 </form>
 <p><a href="{% url 'accounts:profile' %}">Отмена</a></p>

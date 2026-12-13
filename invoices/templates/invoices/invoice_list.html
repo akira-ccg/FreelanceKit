@@ -2,8 +2,8 @@
 {% block title %}Счета — FreelanceKit{% endblock %}
 {% block layout %}register-page{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>Счета</h1>{% include 'invoices/includes/new_link.html' %}</div>
-<div class="register-panel panel">
+<div class="page-heading"><h1>Счета <small>{{ page_obj.paginator.count }}</small></h1>{% include 'invoices/includes/new_link.html' %}</div>
+<div class="register-panel">
     <form method="get" class="ledger-filters">
         {{ form.non_field_errors }}
         <div class="filter-bar">
@@ -29,7 +29,6 @@
     </form>
     {% include 'invoices/includes/invoice_table.html' with invoices=page_obj %}
 </div>
-<p class="result">Найдено счетов: {{ page_obj.paginator.count }}</p>
 {% if page_obj.has_other_pages %}
 <nav aria-label="Страницы счетов">
     {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">Назад</a>{% endif %}

@@ -1,7 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ client.name }} — FreelanceKit{% endblock %}
+{% block layout %}record-page{% endblock %}
 {% block content %}
-<h1>{{ client.name }}</h1>
+<a class="back-link text-link" href="{% url 'client:list' %}?status={% if client.is_archived %}archived{% else %}active{% endif %}">{% include 'includes/icon.html' with name='back' %}К списку клиентов</a>
+<div class="page-heading">
+    <div class="person">{% include 'includes/client_avatar.html' %}<h1>{{ client.name }}</h1></div>
+    <a class="button-link" href="{% url 'client:edit' client.pk %}">Редактировать</a>
+</div>
+<div class="panel profile-card">
 <p>Статус: {% if client.is_archived %}в архиве{% else %}активный{% endif %}</p>
 <dl>
     <dt>Компания</dt><dd>{{ client.company|default:"Не указана" }}</dd>
@@ -11,18 +17,23 @@
     <dt>Реквизиты для документов</dt><dd>{{ client.document_details|default:"Не указаны"|linebreaksbr }}</dd>
     <dt>Заметки</dt><dd>{{ client.notes|default:"Нет заметок"|linebreaksbr }}</dd>
 </dl>
-<p><a href="{% url 'client:edit' client.pk %}">Редактировать</a></p>
+<div class="record-actions">
 {% if client.is_archived %}
 <form method="post" action="{% url 'client:restore' client.pk %}">
     {% csrf_token %}<button type="submit">Восстановить из архива</button>
 </form>
 {% else %}
 <form method="post" action="{% url 'client:archive' client.pk %}">
-    {% csrf_token %}<button type="submit">Архивировать</button>
+    {% csrf_token %}<button type="submit" class="secondary">Архивировать</button>
 </form>
 {% endif %}
 <p><a href="{% url 'client:delete' client.pk %}">Удалить</a></p>
-<h2>Договоры клиента</h2>
+</div>
+</div>
+<div class="section-heading">
+    <h2>Договоры клиента</h2>
+    {% if not client.is_archived %}<a class="text-link" href="{% url 'contracts:create' %}?client={{ client.pk }}">{% include 'includes/icon.html' with name='plus' %}Создать договор</a>{% endif %}
+</div>
 <div class="table-scroll">
 <table>
     <thead><tr><th>Номер</th><th>Название</th><th>Статус</th></tr></thead>
@@ -52,5 +63,4 @@
     {% if invoices_page.has_next %}<a href="?contracts_page={{ contracts_page.number }}&amp;invoices_page={{ invoices_page.next_page_number }}">Вперёд</a>{% endif %}
 </nav>
 {% endif %}
-<p><a href="{% url 'client:list' %}?status={% if client.is_archived %}archived{% else %}active{% endif %}">К списку клиентов</a></p>
 {% endblock %}

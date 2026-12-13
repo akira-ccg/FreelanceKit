@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% load workspace %}
+{% block title %}Пример счёта — FreelanceKit{% endblock %}
+{% block scripts %}<link rel="stylesheet" href="{% stylesheet_url 'css/workspace.css' %}">{% endblock %}
+{% block layout %}invoice-page{% endblock %}
+{% block content %}
+<a class="back-link text-link" href="{% url 'dashboard:landing' %}">{% include 'includes/icon.html' with name='back' %}На главную</a>
+<div class="page-heading"><h1>Счёт № 123</h1><span class="status">Пример</span></div>
+<div class="detail-grid">
+    <article class="panel invoice-paper">
+        <div class="paper-top">{% include 'includes/brand.html' %}<span>№ 123</span></div>
+        <h2>Счёт на оплату</h2>
+        <p class="doc-total">48 000 ₽</p>
+        <div class="parties"><div><small>Исполнитель</small>Анна Волкова</div><div><small>Заказчик</small>Студия «Север»</div></div>
+        <table class="items">
+            <thead><tr><th>Услуга</th><th class="amount">Сумма</th></tr></thead>
+            <tbody><tr><td>Дизайн каталога<small>1 × 48 000 ₽</small></td><td class="amount">48 000 ₽</td></tr></tbody>
+            <tfoot><tr><th>Итого</th><td class="amount">48 000 ₽</td></tr></tfoot>
+        </table>
+    </article>
+    <aside class="panel sidebox">
+        <h2>Реквизиты счёта</h2>
+        <dl>
+            <dt>Дата выставления</dt><dd>{{ issued|date:"j E Y" }}</dd>
+            <dt>Срок оплаты</dt><dd>{{ due|date:"j E Y" }}</dd>
+            <dt>Договор</dt><dd>№ Д-19</dd>
+        </dl>
+        <p>Это пример. В кабинете можно выпустить счёт по договору, скачать PDF или DOCX и отметить оплату.</p>
+        <div class="doc-actions">
+            {% if user.is_authenticated %}{% include 'invoices/includes/new_link.html' %}
+            {% else %}<a class="button-link" href="{% url 'accounts:register' %}">Создать аккаунт {% include 'includes/icon.html' with name='arrow' %}</a>{% endif %}
+        </div>
+    </aside>
+</div>
+{% endblock %}

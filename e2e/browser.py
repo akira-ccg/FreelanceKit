@@ -64,6 +64,56 @@ class BrowserWorkflowTests(StaticLiveServerTestCase):
             message=f"Не завершилась загрузка {fmt.upper()}",
         )
 
+    def test_landing_layout_and_invoice_preview(self):
+        self.browser.get(self.url("dashboard:landing"))
+        self.browser.execute_script("""
+            return document.fonts.ready.then(() =>
+                Promise.all(document.getAnimations().map(animation => animation.finished)).then(() => true)
+            );
+        """)
+        title = self.browser.find_element(By.CSS_SELECTOR, "#landing-title span:last-child")
+        self.assertEqual(title.value_of_css_property("font-style"), "normal")
+        self.assertIn("Lora", title.value_of_css_property("font-family"))
+        for width in (320, 768, 1024, 1440):
+            with self.subTest(width=width):
+                self.browser.set_window_size(width, 960)
+                self.browser.execute_script("""
+                    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))));
+                """)
+                viewport, content, action, clip, amount = self.browser.execute_script("""
+                    const root = document.documentElement;
+                    const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+                    return [root.clientWidth, root.scrollWidth, bounds('.landing-actions .tour').right,
+                            bounds('.folder-metal').bottom, bounds('.folder-clientline b').top];
+                """)
+                self.assertLessEqual(content, viewport, "Horizontal overflow")
+                self.assertLessEqual(action, viewport, "Tour link is clipped")
+                self.assertLess(clip, amount, "Paperclip covers the invoice total")
+        self.browser.find_element(By.LINK_TEXT, "Как это работает").click()
+        for text in ("К договору", "К счёту", "Открыть счёт"):
+            self.wait.until(EC.element_to_be_clickable((By.LINK_TEXT, text))).click()
+        self.wait.until(EC.url_to_be(self.url("dashboard:example_invoice")))
+        self.assertIn("123", self.browser.find_element(By.TAG_NAME, "h1").text)
+
+    def test_mobile_workspace_navigation_and_forms(self):
+        self.browser.set_window_size(360, 860)
+        self.browser.get(self.url("accounts:login"))
+        self.register_from_login("mobile-freelancer")
+        self.browser.find_element(By.CSS_SELECTOR, ".month-tools [aria-label='Следующий месяц']").click()
+        self.wait.until(EC.url_contains("?date="))
+        self.assertEqual(len(self.browser.find_elements(By.CSS_SELECTOR, ".day[aria-current]")), 1)
+        for route in ("dashboard:index", "client:list", "client:create", "contracts:list",
+                      "contracts:create", "invoices:list", "invoices:create", "accounts:profile"):
+            with self.subTest(route=route):
+                self.browser.get(self.url(route))
+                self.assertEqual(self.browser.current_url, self.url(route))
+                self.assertTrue(self.browser.find_element(By.TAG_NAME, "h1").is_displayed())
+                self.assertTrue(self.browser.execute_script("""
+                    return document.fonts.ready.then(() =>
+                        document.documentElement.scrollWidth <= document.documentElement.clientWidth
+                    );
+                """))
+
     def test_registered_customer_is_private_after_logout_and_account_switch(self):
         self.browser.get(self.url("accounts:login"))
         self.register_from_login("first-freelancer")

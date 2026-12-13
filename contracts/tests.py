@@ -90,6 +90,12 @@ class ContractTests(TestCase):
         self.assertIsNotNone(created.created_at)
         self.assertIsNotNone(created.updated_at)
 
+    def test_create_from_client_card_preselects_customer(self):
+        card = self.client.get(reverse("client:detail", args=[self.customer.pk]))
+        self.assertContains(card, f'{self.url("create")}?client={self.customer.pk}')
+        response = self.client.get(self.url("create"), {"client": self.customer.pk})
+        self.assertContains(response, f'<option value="{self.customer.pk}" selected>')
+
     def test_new_form_only_offers_own_active_clients(self):
         response = self.client.get(self.url("create"))
         self.assertEqual(list(response.context["form"].fields["client"].queryset), [self.customer])

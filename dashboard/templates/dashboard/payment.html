@@ -1,0 +1,6 @@
+{% load workspace %}
+<a class="payment" href="{% url 'invoices:detail' invoice.pk %}">
+    {% include 'includes/client_avatar.html' with client=invoice.client %}
+    <span>{{ invoice.client.name }}<small>№ {{ invoice.number }} · {% if show_date %}{{ invoice.due_date|date:"j E" }}{% elif invoice.is_overdue %}Просрочен{% else %}{{ invoice.get_status_display }}{% endif %}</small></span>
+    <b>{{ invoice.total|floatformat:'-2g' }} {{ invoice.currency|currency_symbol }}</b>
+</a>

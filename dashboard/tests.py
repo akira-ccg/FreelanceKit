@@ -29,6 +29,17 @@ class LandingTests(TestCase):
         self.assertNotContains(page, "noindex")
         self.assertEqual(self.client.post(landing_url).status_code, 405)
 
+    def test_bureau_landing_links_to_a_public_example_only(self):
+        page = self.client.get(reverse("dashboard:landing"))
+        self.assertContains(page, "От договора")
+        self.assertContains(page, "до оплаты.")
+        example_url = reverse("dashboard:example_invoice")
+        self.assertContains(page, f'href="{example_url}"')
+        example = self.client.get(example_url)
+        self.assertContains(example, "Пример счёта")
+        self.assertContains(example, reverse("accounts:register"))
+        self.assertEqual(self.client.post(example_url).status_code, 405)
+
     def test_signed_in_landing_links_to_workspace_without_displaying_account_details(self):
         user = get_user_model().objects.create_user("private-workspace-owner")
         self.client.force_login(user)
@@ -80,6 +91,8 @@ class DashboardTests(TestCase):
         Client.objects.create(owner=self.user, name="Архив", is_archived=True)
 
         response = self.client.get(reverse("dashboard:index"))
+        calendar = {day["date"]: day for day in response.context["days"]}
+        self.assertEqual(calendar[self.today]["totals"], {"USD": Decimal("100")})
         self.assertEqual(dict(response.context["receivables"]), {"RUB": Decimal("0.02"), "USD": Decimal("100")})
         self.assertEqual(response.context["outstanding_count"], 2)
         self.assertEqual(response.context["overdue_count"], 1)
@@ -98,3 +111,35 @@ class DashboardTests(TestCase):
             self.make_invoice(str(i), "RUB", "unissued", self.today)
         response = self.client.get(reverse("dashboard:index"))
         self.assertEqual([i.number for i in response.context["recent_invoices"]], ["5", "4", "3", "2", "1"])
+
+    def test_calendar_only_shows_my_issued_and_paid_invoices_by_due_date(self):
+        selected = self.today + timedelta(days=3)
+        bill = self.make_invoice("Calendar", "USD", "issued", selected)
+        InvoiceItem.objects.create(invoice=bill, description="Макет", quantity="1.25", unit_price="80.40")
+        paid = self.make_invoice("Settled", "EUR", "issued", selected)
+        Invoice.objects.filter(pk=paid.pk).update(status="paid", paid_at=timezone.now())
+        self.make_invoice("Cancelled", "RUB", "cancelled", selected)
+        self.make_invoice("Draft", "RUB", "unissued", selected)
+        late = self.make_invoice("Late", "RUB", "issued", self.today - timedelta(days=1))
+        foreign = Client.objects.create(owner=get_user_model().objects.create_user("elsewhere"), name="Другой")
+        self.make_invoice("ForeignInvoice", "RUB", "issued", selected, customer=foreign)
+        response = self.client.get(reverse("dashboard:index"), {"date": selected.isoformat()})
+        self.assertNotContains(response, "ForeignInvoice")
+        self.assertCountEqual(response.context["day_invoices"], [bill, paid])
+        self.assertEqual(list(response.context["overdue"]), [late])
+        days = {day["date"]: day for day in response.context["days"]}
+        self.assertEqual(days[selected]["count"], 2)
+        self.assertFalse(days[selected]["paid"])
+        self.assertEqual(days[selected]["totals"], {"USD": Decimal("100.50")})
+        self.assertEqual(len(days) % 7, 0)
+        self.assertContains(response, 'aria-current="date"', count=1)
+
+    def test_calendar_navigation_handles_years_and_invalid_dates(self):
+        url = reverse("dashboard:index")
+        response = self.client.get(url, {"date": "2028-01-31"})
+        self.assertContains(response, '?date=2027-12-01')
+        self.assertContains(response, '?date=2028-02-01')
+        for value in ("invalid", "2026-02-29", "9999-12-31", "0001-01-01"):
+            with self.subTest(value=value):
+                response = self.client.get(url, {"date": value})
+                self.assertEqual(response.context["selected"], self.today)

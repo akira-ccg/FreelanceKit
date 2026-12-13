@@ -1,0 +1,24 @@
+<div class="folder-scene">
+    {% if example_url %}<a class="folder" href="{{ example_url }}" aria-label="Открыть пример счёта">{% else %}<div class="folder">{% endif %}
+        <span class="folder-stack" aria-hidden="true">
+            <span class="folder-base"></span>
+            <span class="folder-paperstack"></span>
+            <span class="folder-paper">
+                <span class="folder-paperhead"><span>Счёт № 123</span><span class="brand-mark"></span></span>
+                <span class="folder-clientline"><span>Студия «Север»</span><b>48 000 ₽</b></span>
+                <span class="folder-ruled"></span>
+                <span class="folder-metal"></span>
+                <span class="folder-grain"></span>
+            </span>
+            <span class="folder-front">
+                <span class="folder-skin"><span class="folder-grain"></span></span>
+                <span class="folder-tag">
+                    <span class="folder-tagline">Клиент 03</span>
+                    <span class="folder-tagname">Студия «Север»</span>
+                    <span class="folder-grain"></span>
+                </span>
+                <span class="folder-press"><span class="brand-mark"></span></span>
+            </span>
+        </span>
+    {% if example_url %}</a>{% else %}</div>{% endif %}
+</div>
